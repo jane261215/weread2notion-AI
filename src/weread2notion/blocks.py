@@ -65,6 +65,23 @@ def get_url(url):
 def get_file(url):
     return {"files": [{"type": "external", "name": "Cover", "external": {"url": url}}]}
 
+def get_image(url):
+    """Create a Notion image block from an external image URL."""
+    if not isinstance(url, str):
+        return None
+
+    url = url.strip()
+    if not url.startswith(("https://", "http://")):
+        return None
+
+    return {
+        "type": "image",
+        "image": {
+            "type": "external",
+            "external": {"url": url},
+        },
+    }
+
 
 def get_multi_select(names):
     return {"multi_select": [{"name": name} for name in names]}
