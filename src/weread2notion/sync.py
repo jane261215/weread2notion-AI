@@ -11,7 +11,7 @@ from .normalize import (
     progress_status,
     shelf_entries,
 )
-from .blocks import get_callout, get_heading, get_table_of_contents
+from .blocks import get_callout, get_heading, get_image, get_table_of_contents
 from .weread import WeReadError
 
 
@@ -20,9 +20,32 @@ USER_ICON = "https://www.notion.so/icons/user-circle-filled_gray.svg"
 TAG_ICON = "https://www.notion.so/icons/tag_gray.svg"
 TARGET_ICON = "https://www.notion.so/icons/target_red.svg"
 SNAPSHOT_ICON = "https://www.notion.so/icons/clock_gray.svg"
-SYNC_VERSION = 10
+SYNC_VERSION = 11
 
+def review_image_urls(review: dict[str, Any]) -> list[str]:
+    """Extract image URLs attached to a WeRead review."""
+    urls = []
 
+    def add(value):
+        if isinstance(value, str) and value.strip().startswith(("https://", "http://")):
+            urls.append(value.strip())
+
+    for key in ("imageUrl", "andDrawingUrl", "doddleDrawingUrl"):
+        add(review.get(key))
+
+    pencil_note = review.get("pencilNote")
+    if isinstance(pencil_note, dict):
+        add(pencil_note.get("imageUrl"))
+
+    images = review.get("images")
+    if isinstance(images, list):
+        for image in images:
+            if isinstance(image, str):
+                add(image)
+            elif isinstance(image, dict):
+                add(image.get("url") or image.get("imageUrl"))
+
+    return list(dict.fromkeys(urls))
 class Synchronizer:
     # Consecutive books Notion may refuse before the run is treated as an outage.
     MAX_CONSECUTIVE_CONTENT_FAILURES = 3
@@ -788,8 +811,18 @@ class Synchronizer:
                     linked_reviews.get(mark_index, []),
                     key=lambda item: int(item.get("createTime") or 0),
                 ):
-                    thought_blocks.append(
-                        get_callout(review.get("content") or "想法", "💭")
+                    image_blocks = [
+    image_block
+    for url in review_image_urls(review)
+    if (image_block := get_image(url)) is not None
+]
+thought_blocks.append(
+    get_callout(
+        review.get("content") or ("图片笔记" if image_blocks else "想法"),
+        "💭",
+        children=image_blocks or None,
+    )
+)
                     )
                 blocks.append(
                     get_callout(
@@ -804,12 +837,17 @@ class Synchronizer:
                 key=lambda item: int(item.get("createTime") or 0),
             ):
                 abstract = review.get("abstract") or ""
-                content = review.get("content") or ""
-                text = (
-                    "\n\n".join(part for part in (abstract, content) if part)
-                    or "想法"
-                )
-                blocks.append(get_callout(text, "💭"))
+content = review.get("content") or ""
+image_blocks = [
+    image_block
+    for url in review_image_urls(review)
+    if (image_block := get_image(url)) is not None
+]
+text = (
+    "\n\n".join(part for part in (abstract, content) if part)
+    or ("图片笔记" if image_blocks else "想法")
+)
+blocks.append(get_callout(text, "💭", children=image_blocks or None))
         return blocks
 
     def sync_reading_records(self, days, periods, full: bool = False):
