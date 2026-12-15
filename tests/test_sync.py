@@ -248,7 +248,7 @@ def test_sync_version_is_marked_only_after_book_content():
     assert notion.requests[-1][0] == (
         "pages/page-1",
         "PATCH",
-        {"properties": {"同步版本": 10}},
+        {"properties": {"同步版本": 11}},
     )
 
 
@@ -398,7 +398,49 @@ def test_unchanged_reading_records_do_not_write_pages():
     assert notion.rows == []
     assert notion.requests == []
 
+def test_book_content_keeps_standalone_image_review():
+    blocks = Synchronizer.book_content_blocks(
+        {
+            "chapters": [{"chapterUid": 1, "chapterIdx": 1, "title": "第一章"}],
+            "highlights": [],
+            "reviews": [
+                {
+                    "chapterUid": 1,
+                    "imageUrl": "https://example.com/note.png",
+                }
+            ],
+        }
+    )
 
+    image_review = blocks[2]
+    assert image_review["callout"]["rich_text"][0]["text"]["content"] == "图片笔记"
+    assert image_review["callout"]["children"][0]["type"] == "image"
+    assert (
+        image_review["callout"]["children"][0]["image"]["external"]["url"]
+        == "https://example.com/note.png"
+    )
+def test_book_content_keeps_multiple_images_without_duplicates():
+    blocks = Synchronizer.book_content_blocks(
+        {
+            "chapters": [{"chapterUid": 1, "chapterIdx": 1, "title": "第一章"}],
+            "highlights": [],
+            "reviews": [
+                {
+                    "chapterUid": 1,
+                    "imageUrl": "https://example.com/one.png",
+                    "images": [
+                        {"url": "https://example.com/one.png"},
+                        {"url": "https://example.com/two.png"},
+                    ],
+                }
+            ],
+        }
+    )
+
+    images = blocks[2]["callout"]["children"]
+    assert len(images) == 2
+    assert images[0]["image"]["external"]["url"] == "https://example.com/one.png"
+    assert images[1]["image"]["external"]["url"] == "https://example.com/two.png"    
 def test_book_content_is_grouped_by_chapter():
     blocks = Synchronizer.book_content_blocks(
         {
@@ -411,7 +453,27 @@ def test_book_content_is_grouped_by_chapter():
     assert blocks[1]["heading_2"]["rich_text"][0]["text"]["content"] == "第一章"
     assert blocks[2]["callout"]["rich_text"][0]["text"]["content"] == "一条划线"
 
+def test_book_content_nests_image_under_matching_highlight():
+    blocks = Synchronizer.book_content_blocks(
+        {
+            "chapters": [{"chapterUid": 1, "chapterIdx": 1, "title": "第一章"}],
+            "highlights": [
+                {"chapterUid": 1, "range": "10-20", "markText": "一条划线"}
+            ],
+            "reviews": [
+                {
+                    "chapterUid": 1,
+                    "range": "10-20",
+                    "imageUrl": "https://example.com/note.png",
+                }
+            ],
+        }
+    )
 
+    highlight = blocks[2]
+    thought = highlight["callout"]["children"][0]
+    assert thought["callout"]["rich_text"][0]["text"]["content"] == "图片笔记"
+    assert thought["callout"]["children"][0]["type"] == "image"
 def test_book_content_nests_thought_under_matching_highlight_by_range():
     blocks = Synchronizer.book_content_blocks(
         {
