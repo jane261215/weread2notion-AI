@@ -18,44 +18,46 @@ def test_fetch_all_pages_and_deduplicates(monkeypatch):
     def fake_page(kind, start, count=50):
         calls.append(start)
         if start == 0:
-            return {"total": 51, "interests": [
-                {"status":"done","subject":{"id":str(i),"title":f"Book {i}"}}
-                for i in range(50)
-            ]}
+            ids = range(0, 50)
+        elif start == 25:
+            ids = range(25, 51)
+        else:
+            ids = range(50, 51)
         return {"total": 51, "interests": [
-            {"status":"doing","subject":{"id":"50","title":"Book 50"}}
+            {"status":"done","subject":{"id":str(i),"title":f"Book {i}"}}
+            for i in ids
         ]}
     monkeypatch.setattr("weread2notion.douban_sync.fetch_page", fake_page)
     rows = fetch_all("book", sleep=lambda _: None)
-    assert calls == [0, 50]
+    assert calls == [0, 25, 50]
     assert len(rows) == 51
 
 
-def test_fetch_all_retries_short_page_at_same_offset(monkeypatch):
+def test_fetch_all_overlapping_window_recovers_missing_row(monkeypatch):
     calls = []
-    full_page = [
-        {"status":"done","subject":{"id":str(i),"title":f"Book {i}"}}
-        for i in range(50)
-    ]
     def fake_page(kind, start, count=50):
         calls.append(start)
-        if len(calls) == 1:
-            return {"total": 50, "interests": full_page[:-1]}
-        return {"total": 50, "interests": full_page}
+        if start == 0:
+            ids = [i for i in range(50) if i != 49]
+        else:
+            ids = range(25, 50)
+        return {"total": 50, "interests": [
+            {"status":"done","subject":{"id":str(i),"title":f"Book {i}"}}
+            for i in ids
+        ]}
     monkeypatch.setattr("weread2notion.douban_sync.fetch_page", fake_page)
     rows = fetch_all("book", sleep=lambda _: None)
-    assert calls == [0, 0]
+    assert calls == [0, 25]
     assert len(rows) == 50
 
 
-def test_fetch_all_stops_if_pagination_incomplete(monkeypatch):
+def test_fetch_all_stops_if_overlapping_scan_incomplete(monkeypatch):
     monkeypatch.setattr("weread2notion.douban_sync.fetch_page",
                         lambda *a, **k: {"total": 2, "interests": [
                             {"status":"done","subject":{"id":"1","title":"A"}}
                         ]})
-    with pytest.raises(DoubanSyncError, match="after 3 attempts"):
+    with pytest.raises(DoubanSyncError, match="overlapping scan"):
         fetch_all("book", sleep=lambda _: None)
-
 
 def test_fetch_all_only_books_and_movies():
     with pytest.raises(ValueError):
