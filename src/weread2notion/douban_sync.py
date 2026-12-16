@@ -34,6 +34,11 @@ KNOWN_UNAVAILABLE_BASELINE = {
 # The anonymous interests endpoint omits this screenshot-verified movie row.
 # Keep the user-confirmed record as a supplemental source, keyed by Douban ID;
 # if the endpoint later starts returning it, the ID merge prevents duplicates.
+VERIFIED_SUPPLEMENTAL_OFFSETS = {
+    "movie": {"total": 1006, "offsets": (124,)},
+}
+
+
 VERIFIED_SUPPLEMENTAL_INTERESTS = {
     "movie": (
         {
@@ -175,8 +180,29 @@ def fetch_all(
             f"uncatalogued position(s): {sorted(unavailable)}"
         )
 
+    supplemental_baseline = VERIFIED_SUPPLEMENTAL_OFFSETS.get(kind)
+    if supplemental_baseline:
+        if total < supplemental_baseline["total"]:
+            raise DoubanSyncError(
+                f"Douban {kind} total decreased below the verified supplemental "
+                f"baseline ({total} < {supplemental_baseline['total']}); "
+                "re-run the read-only gap diagnostic; no records written"
+            )
+        supplemental_shift = total - supplemental_baseline["total"]
+        supplemental_offsets = {
+            offset + supplemental_shift
+            for offset in supplemental_baseline["offsets"]
+        }
+    else:
+        supplemental_offsets = set()
+    if unavailable & supplemental_offsets:
+        raise DoubanSyncError("A position cannot be both unavailable and supplemented")
+
     def expected_records(start: int, span: int) -> int:
-        return span - sum(start <= offset < start + span for offset in unavailable)
+        missing_from_api = unavailable | supplemental_offsets
+        return span - sum(
+            start <= offset < start + span for offset in missing_from_api
+        )
 
     # Scan non-overlapping windows to halve normal request volume. If a page
     # stays short, split it into smaller bounded chunks. Never fall back to
@@ -288,10 +314,20 @@ def fetch_all(
                                 f"offset {probe_offset}; no records written"
                             )
                     if missing_positions:
-                        raise DoubanSyncError(
-                            f"Douban {kind} pagination has unconfirmed empty "
-                            f"position(s) {missing_positions}; manual confirmation "
-                            "is required before excluding any position; no records written"
+                        unverified = [
+                            offset for offset in missing_positions
+                            if offset not in supplemental_offsets
+                        ]
+                        if unverified:
+                            raise DoubanSyncError(
+                                f"Douban {kind} pagination has unconfirmed empty "
+                                f"position(s) {unverified}; manual confirmation "
+                                "is required before excluding any position; no records written"
+                            )
+                        print(
+                            f"Douban {kind}: empty API position(s) "
+                            f"{missing_positions} are covered by screenshot-verified "
+                            "supplemental records"
                         )
                     # Every exact position was recovered, so the short chunk
                     # was a page-size/response anomaly rather than a real gap.
