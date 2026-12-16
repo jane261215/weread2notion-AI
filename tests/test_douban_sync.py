@@ -104,7 +104,7 @@ def test_sync_updates_existing_page_and_preserves_first_sync():
         },
     }
     client = FakeClient([old])
-    writer = DoubanNotion("token", "douban-ds", client=client)
+    writer = DoubanNotion("token", "4374b3b0-b4c3-81c3-9a63-000bdcc3f2fa", client=client)
     item = {"status":"done","subject":{"id":"123","title":"书名"}}
     created, updated = writer.sync([item], "book")
     assert (created, updated) == (0, 1)
