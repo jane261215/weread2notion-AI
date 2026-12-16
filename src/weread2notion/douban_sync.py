@@ -301,18 +301,19 @@ def fetch_all(
                         f"retry {attempt + 1}/3"
                     )
                 if not chunk_complete:
-                    # A count=1 request is not reliable on this endpoint: it can
-                    # return an empty list even when the same item is present in
-                    # a wider page. Recover a short chunk with overlapping batch
-                    # windows, merging by stable Douban subject ID.
+                    # A count=1 request is unreliable, and shortening the
+                    # overlapping window at the chunk boundary can reproduce
+                    # the same one-row omission. Keep every probe at the normal
+                    # batch size (clamped only by the overall feed end), merge
+                    # by stable ID, and let the final feed-wide unique-count
+                    # check detect any missing row or out-of-window substitution.
                     recovered: dict[str, dict[str, Any]] = {}
                     for item in chunk.get("interests", []):
                         record = normalize_interest(item, kind)
                         recovered[record["豆瓣ID"]] = item
                     window_end = chunk_start + chunk_span
                     for probe_offset in range(chunk_start + 1, window_end):
-                        remaining = window_end - probe_offset
-                        probe_count = min(chunk_size, remaining)
+                        probe_count = min(chunk_size, total - probe_offset)
                         if probe_count < 2:
                             continue
                         sleep(PAGE_DELAY)
@@ -325,24 +326,19 @@ def fetch_all(
                         for item in probe.get("interests", []):
                             record = normalize_interest(item, kind)
                             recovered[record["豆瓣ID"]] = item
-                        if len(recovered) == chunk_expected:
+                        if len(recovered) >= chunk_expected:
                             break
-                        if len(recovered) > chunk_expected:
-                            raise DoubanSyncError(
-                                f"Douban {kind} overlapping recovery returned more "
-                                f"than {chunk_expected} unique records for chunk "
-                                f"at {chunk_start}; no records written"
-                            )
-                    if len(recovered) != chunk_expected:
+                    if len(recovered) < chunk_expected:
                         raise DoubanSyncError(
                             f"Douban {kind} overlapping recovery at offset "
                             f"{chunk_start} found {len(recovered)} unique records; "
-                            f"expected {chunk_expected}; no records written"
+                            f"expected at least {chunk_expected}; no records written"
                         )
                     print(
                         f"Douban {kind} fallback offset={chunk_start}: "
-                        f"overlapping batches recovered {len(recovered)}/"
-                        f"{chunk_expected} unique records"
+                        f"overlapping batches recovered {len(recovered)} unique IDs "
+                        f"for {chunk_expected} expected positions; feed-wide "
+                        "unique-count validation remains authoritative"
                     )
                     chunk_complete = True
 
