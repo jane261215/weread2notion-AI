@@ -141,11 +141,12 @@ def fetch_all(
     def expected_records(start: int, span: int) -> int:
         return span - sum(start <= offset < start + span for offset in unavailable)
 
-    # Scan overlapping windows. If a normal page stays short, split that
-    # window into smaller requests instead of retrying the same page forever.
+    # Scan non-overlapping windows to halve normal request volume. If a page
+    # stays short, split it into smaller bounded chunks. Never fall back to
+    # one request per item: that can turn a bad page into a workflow timeout.
     # Every item is keyed by the unmodified subject.id from Douban.
     unique: dict[str, dict[str, Any]] = {}
-    stride = max(1, PAGE_SIZE // 2)
+    stride = PAGE_SIZE
 
     def collect(page: dict[str, Any], offset: int, expected: int, label: str) -> int:
         page_total = page.get("total")
@@ -226,31 +227,12 @@ def fetch_all(
                         f"retry {attempt + 1}/3"
                     )
                 if not chunk_complete:
-                    # Last-resort diagnostic: inspect each absolute offset in
-                    # this short chunk with count=1. This distinguishes a
-                    # pagination boundary anomaly from a record unavailable
-                    # to the anonymous endpoint. Never relax the total guard.
-                    print(
-                        f"Douban {kind} fallback offset {chunk_start} "
-                        "remained incomplete; probing individual offsets"
+                    # Fail closed after bounded retries. Per-item probing is
+                    # disabled because it can issue hundreds of slow requests.
+                    raise DoubanSyncError(
+                        f"Douban {kind} pagination incomplete at offset "
+                        f"{chunk_start}; no records written"
                     )
-                    for item_offset in range(chunk_start, chunk_start + chunk_span):
-                        if item_offset in unavailable:
-                            print(
-                                f"Douban {kind} single offset={item_offset}: "
-                                "confirmed_uncatalogued"
-                            )
-                            continue
-                        sleep(PAGE_DELAY)
-                        single = fetch_page(kind, item_offset, count=1)
-                        single_distinct = collect(
-                            single, item_offset, 1, "single"
-                        )
-                        if len(single["interests"]) != 1 or single_distinct != 1:
-                            print(
-                                f"Douban {kind} single offset={item_offset}: "
-                                "record_unavailable"
-                            )
 
     expected_total = total - len(unavailable)
     if len(unique) < expected_total:
