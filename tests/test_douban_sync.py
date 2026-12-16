@@ -125,6 +125,29 @@ def test_fetch_all_recovers_short_chunk_when_exact_probes_are_complete(monkeypat
     assert all((i, 1) in calls for i in range(10))
 
 
+def test_fetch_all_fills_only_the_screenshot_verified_movie_gap(monkeypatch):
+    def fake_page(kind, start, count=20):
+        assert kind == "movie"
+        return {
+            "total": 1006,
+            "interests": [
+                {
+                    "status": "done",
+                    "create_time": "2020-01-01",
+                    "subject": {"id": str(100000 + position), "title": f"Movie {position}"},
+                }
+                for position in range(start, min(start + count, 1006))
+                if position != 124
+            ],
+        }
+
+    monkeypatch.setattr("weread2notion.douban_sync.fetch_page", fake_page)
+    rows = fetch_all("movie", sleep=lambda _: None)
+    ids = {row["subject"]["id"] for row in rows}
+    assert len(rows) == 1006
+    assert "35030325" in ids
+
+
 def test_verified_supplement_restores_screenshot_confirmed_movie():
     from weread2notion.douban_sync import merge_verified_supplements
 
