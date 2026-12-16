@@ -12,6 +12,7 @@ on:
   push:
     branches:
       - feature/douban-sync
+      - main
     paths:
       - "src/weread2notion/douban.py"
       - "src/weread2notion/douban_sync.py"
