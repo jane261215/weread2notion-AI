@@ -12,7 +12,7 @@ def _text(value: Any) -> str:
     if isinstance(value, (int, float)):
         return str(value)
     if isinstance(value, dict):
-        for key in ("name", "title", "value", "url"):
+        for key in ("name", "title", "value", "url", "normal", "large"):
             candidate = value.get(key)
             if candidate:
                 return _text(candidate)
