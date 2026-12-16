@@ -18,18 +18,34 @@ def test_fetch_all_pages_and_deduplicates(monkeypatch):
     def fake_page(kind, start, count=50):
         calls.append(start)
         if start == 0:
-            return {"total": 3, "interests": [
-                {"status":"done","subject":{"id":"1","title":"A"}},
-                {"status":"mark","subject":{"id":"2","title":"B"}},
+            return {"total": 51, "interests": [
+                {"status":"done","subject":{"id":str(i),"title":f"Book {i}"}}
+                for i in range(50)
             ]}
-        return {"total": 3, "interests": [
-            {"status":"done","subject":{"id":"1","title":"A updated"}},
-            {"status":"doing","subject":{"id":"3","title":"C"}},
+        return {"total": 51, "interests": [
+            {"status":"doing","subject":{"id":"50","title":"Book 50"}}
         ]}
     monkeypatch.setattr("weread2notion.douban_sync.fetch_page", fake_page)
     rows = fetch_all("book", sleep=lambda _: None)
-    assert calls == [0, 2]
-    assert len(rows) == 3
+    assert calls == [0, 50]
+    assert len(rows) == 51
+
+
+def test_fetch_all_retries_short_page_at_same_offset(monkeypatch):
+    calls = []
+    full_page = [
+        {"status":"done","subject":{"id":str(i),"title":f"Book {i}"}}
+        for i in range(50)
+    ]
+    def fake_page(kind, start, count=50):
+        calls.append(start)
+        if len(calls) == 1:
+            return {"total": 50, "interests": full_page[:-1]}
+        return {"total": 50, "interests": full_page}
+    monkeypatch.setattr("weread2notion.douban_sync.fetch_page", fake_page)
+    rows = fetch_all("book", sleep=lambda _: None)
+    assert calls == [0, 0]
+    assert len(rows) == 50
 
 
 def test_fetch_all_stops_if_pagination_incomplete(monkeypatch):
@@ -37,7 +53,7 @@ def test_fetch_all_stops_if_pagination_incomplete(monkeypatch):
                         lambda *a, **k: {"total": 2, "interests": [
                             {"status":"done","subject":{"id":"1","title":"A"}}
                         ]})
-    with pytest.raises(DoubanSyncError, match="stopped early"):
+    with pytest.raises(DoubanSyncError, match="after 3 attempts"):
         fetch_all("book", sleep=lambda _: None)
 
 
