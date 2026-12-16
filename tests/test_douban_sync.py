@@ -17,12 +17,7 @@ def test_fetch_all_pages_and_deduplicates(monkeypatch):
     calls = []
     def fake_page(kind, start, count=50):
         calls.append(start)
-        if start == 0:
-            ids = range(0, 50)
-        elif start == 25:
-            ids = range(25, 51)
-        else:
-            ids = range(50, 51)
+        ids = range(start, min(start + count, 51))
         return {"total": 51, "interests": [
             {"status":"done","subject":{"id":str(i),"title":f"Book {i}"}}
             for i in ids
@@ -33,21 +28,20 @@ def test_fetch_all_pages_and_deduplicates(monkeypatch):
     assert len(rows) == 51
 
 
-def test_fetch_all_overlapping_window_recovers_missing_row(monkeypatch):
+def test_fetch_all_retries_short_page_at_same_offset(monkeypatch):
     calls = []
     def fake_page(kind, start, count=50):
         calls.append(start)
-        if start == 0:
-            ids = [i for i in range(50) if i != 49]
-        else:
-            ids = range(25, 50)
+        ids = list(range(start, min(start + count, 50)))
+        if start == 0 and calls.count(0) == 1:
+            ids.remove(49)
         return {"total": 50, "interests": [
             {"status":"done","subject":{"id":str(i),"title":f"Book {i}"}}
             for i in ids
         ]}
     monkeypatch.setattr("weread2notion.douban_sync.fetch_page", fake_page)
     rows = fetch_all("book", sleep=lambda _: None)
-    assert calls == [0, 10, 20, 30, 40]
+    assert calls[:2] == [0, 0]
     assert len(rows) == 50
 
 
