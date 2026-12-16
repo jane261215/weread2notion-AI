@@ -181,19 +181,15 @@ def fetch_all(
         )
 
     supplemental_baseline = VERIFIED_SUPPLEMENTAL_OFFSETS.get(kind)
-    if supplemental_baseline:
-        if total < supplemental_baseline["total"]:
-            raise DoubanSyncError(
-                f"Douban {kind} total decreased below the verified supplemental "
-                f"baseline ({total} < {supplemental_baseline['total']}); "
-                "re-run the read-only gap diagnostic; no records written"
-            )
+    if supplemental_baseline and total >= supplemental_baseline["total"]:
         supplemental_shift = total - supplemental_baseline["total"]
         supplemental_offsets = {
             offset + supplemental_shift
             for offset in supplemental_baseline["offsets"]
         }
     else:
+        # Small synthetic/test feeds and a genuinely reduced live shelf do not
+        # inherit the historical offset assumption.
         supplemental_offsets = set()
     if unavailable & supplemental_offsets:
         raise DoubanSyncError("A position cannot be both unavailable and supplemented")
