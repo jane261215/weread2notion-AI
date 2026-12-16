@@ -1,0 +1,38 @@
+name: Douban to Notion sync
+
+on:
+  workflow_dispatch:
+  schedule:
+    # GitHub scheduled workflows run from the default branch.
+    # Merge this workflow to main only after the isolated branch is verified.
+    - cron: "30 20 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: douban-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: feature/douban-sync
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e .
+      - name: Sync Douban interests
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          NOTION_DOUBAN_DATA_SOURCE_ID: "4374b3b0-b4c3-81c3-9a63-000bdcc3f2fa"
+        run: python -m weread2notion.douban_sync
