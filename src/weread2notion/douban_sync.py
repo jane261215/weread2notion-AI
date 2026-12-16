@@ -30,6 +30,48 @@ REQUEST_RETRY_BASE_DELAY = 3.0
 KNOWN_UNAVAILABLE_BASELINE = {
     "book": {"total": 474, "offsets": (226,)},
 }
+
+# The anonymous interests endpoint omits this screenshot-verified movie row.
+# Keep the user-confirmed record as a supplemental source, keyed by Douban ID;
+# if the endpoint later starts returning it, the ID merge prevents duplicates.
+VERIFIED_SUPPLEMENTAL_OFFSETS = {
+    "movie": {"total": 1006, "offsets": (124,)},
+}
+
+
+VERIFIED_SUPPLEMENTAL_INTERESTS = {
+    "movie": (
+        {
+            "status": "done",
+            "create_time": "2022-02-12",
+            "comment": "3.5星",
+            "rating": {"value": 6},
+            "subject": {
+                "id": "35030325",
+                "title": "僵尸校园 第一季",
+                "directors": ["李宰圭"],
+                "url": "https://movie.douban.com/subject/35030325/",
+            },
+        },
+    ),
+}
+
+
+def merge_verified_supplements(
+    kind: str, total: int, unique: dict[str, dict[str, Any]]
+) -> None:
+    """Add user-verified source rows missing from the anonymous feed, by ID."""
+    if total < 1006:
+        return
+    for item in VERIFIED_SUPPLEMENTAL_INTERESTS.get(kind, ()):
+        record = normalize_interest(item, kind)
+        key = record["豆瓣ID"]
+        if key not in unique:
+            unique[key] = item
+            print(
+                f"Douban {kind}: restored user-verified supplemental record "
+                f"{key} ({record['名称']}) from the user's shelf evidence"
+            )
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (compatible; DoubanPersonalArchive/1.0)",
     "Accept": "application/json",
@@ -138,8 +180,25 @@ def fetch_all(
             f"uncatalogued position(s): {sorted(unavailable)}"
         )
 
+    supplemental_baseline = VERIFIED_SUPPLEMENTAL_OFFSETS.get(kind)
+    if supplemental_baseline and total >= supplemental_baseline["total"]:
+        supplemental_shift = total - supplemental_baseline["total"]
+        supplemental_offsets = {
+            offset + supplemental_shift
+            for offset in supplemental_baseline["offsets"]
+        }
+    else:
+        # Small synthetic/test feeds and a genuinely reduced live shelf do not
+        # inherit the historical offset assumption.
+        supplemental_offsets = set()
+    if unavailable & supplemental_offsets:
+        raise DoubanSyncError("A position cannot be both unavailable and supplemented")
+
     def expected_records(start: int, span: int) -> int:
-        return span - sum(start <= offset < start + span for offset in unavailable)
+        missing_from_api = unavailable | supplemental_offsets
+        return span - sum(
+            start <= offset < start + span for offset in missing_from_api
+        )
 
     # Scan non-overlapping windows to halve normal request volume. If a page
     # stays short, split it into smaller bounded chunks. Never fall back to
@@ -251,14 +310,28 @@ def fetch_all(
                                 f"offset {probe_offset}; no records written"
                             )
                     if missing_positions:
-                        raise DoubanSyncError(
-                            f"Douban {kind} pagination has unconfirmed empty "
-                            f"position(s) {missing_positions}; manual confirmation "
-                            "is required before excluding any position; no records written"
+                        unverified = [
+                            offset for offset in missing_positions
+                            if offset not in supplemental_offsets
+                        ]
+                        if unverified:
+                            raise DoubanSyncError(
+                                f"Douban {kind} pagination has unconfirmed empty "
+                                f"position(s) {unverified}; manual confirmation "
+                                "is required before excluding any position; no records written"
+                            )
+                        print(
+                            f"Douban {kind}: empty API position(s) "
+                            f"{missing_positions} are covered by screenshot-verified "
+                            "supplemental records"
                         )
                     # Every exact position was recovered, so the short chunk
                     # was a page-size/response anomaly rather than a real gap.
                     chunk_complete = True
+
+    # Restore the one row independently verified by the user screenshot.
+    # This is a keyed supplement, not an ignored gap; unknown gaps still fail closed.
+    merge_verified_supplements(kind, total, unique)
 
     expected_total = total - len(unavailable)
     if len(unique) < expected_total:

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+# Regression coverage includes the user-confirmed missing movie shelf row.
+
 from datetime import datetime, timezone
 
 import pytest
@@ -123,6 +125,63 @@ def test_fetch_all_recovers_short_chunk_when_exact_probes_are_complete(monkeypat
     rows = fetch_all("movie", sleep=lambda _: None, known_unavailable_offsets=set())
     assert len(rows) == 20
     assert all((i, 1) in calls for i in range(10))
+
+
+def test_fetch_all_fills_only_the_screenshot_verified_movie_gap(monkeypatch):
+    def fake_page(kind, start, count=20):
+        assert kind == "movie"
+        return {
+            "total": 1006,
+            "interests": [
+                {
+                    "status": "done",
+                    "create_time": "2020-01-01",
+                    "subject": {"id": str(100000 + position), "title": f"Movie {position}"},
+                }
+                for position in range(start, min(start + count, 1006))
+                if position != 124
+            ],
+        }
+
+    monkeypatch.setattr("weread2notion.douban_sync.fetch_page", fake_page)
+    rows = fetch_all("movie", sleep=lambda _: None)
+    ids = {row["subject"]["id"] for row in rows}
+    assert len(rows) == 1006
+    assert "35030325" in ids
+
+
+def test_verified_supplement_restores_screenshot_confirmed_movie():
+    from weread2notion.douban_sync import merge_verified_supplements
+
+    rows = {}
+    merge_verified_supplements("movie", 1006, rows)
+    assert "35030325" in rows
+    normalized = __import__(
+        "weread2notion.douban", fromlist=["normalize_interest"]
+    ).normalize_interest(rows["35030325"], "movie")
+    assert normalized["名称"] == "僵尸校园 第一季"
+    assert normalized["状态"] == "看过"
+    assert normalized["发布时间"].startswith("2022-02-12")
+    assert normalized["短评"] == "3.5星"
+    assert normalized["评分"] == 6
+
+
+def test_verified_supplement_does_not_duplicate_existing_api_row():
+    from weread2notion.douban_sync import merge_verified_supplements
+
+    existing = {"35030325": {"subject": {"id": "35030325", "title": "API版本"}}}
+    merge_verified_supplements("movie", 1006, existing)
+    assert len(existing) == 1
+    assert existing["35030325"]["subject"]["title"] == "API版本"
+
+
+def test_verified_supplement_not_applied_to_small_or_book_feeds():
+    from weread2notion.douban_sync import merge_verified_supplements
+
+    rows = {}
+    merge_verified_supplements("movie", 1005, rows)
+    merge_verified_supplements("book", 1200, rows)
+    assert rows == {}
 
 
 def test_fetch_all_only_books_and_movies():
