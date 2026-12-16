@@ -4,6 +4,7 @@ import time
 from html.parser import HTMLParser
 from urllib.request import Request, urlopen
 
+USER_ID = "102913809"
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
     "Accept-Language": "zh-CN,zh;q=0.9",
@@ -11,7 +12,7 @@ HEADERS = {
 
 
 class ShelfParser(HTMLParser):
-    """Parse each public shelf <li> structurally, including class='item last'."""
+    """Extract public shelf rows by subject ID, not brittle HTML snippets."""
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -22,25 +23,27 @@ class ShelfParser(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
-        classes = set((attrs.get("class") or "").split())
-        if tag == "li" and attrs.get("id", "").startswith("list") and "item" in classes:
+        subject_node = attrs.get("id", "")
+        if subject_node.startswith("list") and subject_node[4:].isdigit():
             self._finish()
             self.current = {
-                "id": attrs["id"][4:],
-                "title": "",
-                "date": "",
-                "url": "",
+                "id": subject_node[4:],
                 "title_parts": [],
                 "date_parts": [],
+                "url": "",
+                "classes": attrs.get("class", ""),
             }
             self.capture = None
             self.in_title_link = False
-        elif self.current is not None and tag == "div":
-            if "title" in classes:
-                self.capture = "title"
-            elif "date" in classes:
-                self.capture = "date"
-        elif self.current is not None and tag == "a" and self.capture == "title":
+            return
+        if self.current is None:
+            return
+        classes = set((attrs.get("class") or "").split())
+        if tag == "div" and "title" in classes:
+            self.capture = "title"
+        elif tag == "div" and "date" in classes:
+            self.capture = "date"
+        elif tag == "a" and self.capture == "title":
             self.in_title_link = True
             self.current["url"] = attrs.get("href", "")
 
@@ -63,46 +66,78 @@ class ShelfParser(HTMLParser):
             self.current["date_parts"].append(data)
 
     def _finish(self):
-        if self.current is not None:
-            self.current["title"] = " ".join(" ".join(self.current.pop("title_parts")).split())
-            self.current["date"] = " ".join(" ".join(self.current.pop("date_parts")).split())
-            self.rows.append(self.current)
-            self.current = None
-            self.capture = None
-            self.in_title_link = False
+        if self.current is None:
+            return
+        title = " ".join(" ".join(self.current.pop("title_parts")).split())
+        date = " ".join(" ".join(self.current.pop("date_parts")).split())
+        self.current["title"] = title
+        self.current["date"] = date
+        self.rows.append(self.current)
+        self.current = None
+        self.capture = None
+        self.in_title_link = False
 
     def close(self):
         super().close()
         self._finish()
 
 
-def fetch_shelf(shelf, start):
+def fetch_page(shelf, start):
     url = (
-        f"https://movie.douban.com/people/102913809/{shelf}"
+        f"https://movie.douban.com/people/{USER_ID}/{shelf}"
         f"?start={start}&sort=time&rating=all&mode=list"
     )
     request = Request(url, headers=HEADERS)
-    with urlopen(request, timeout=25) as response:
-        body = response.read().decode("utf-8", "replace")
+    with urlopen(request, timeout=30) as response:
+        html = response.read().decode("utf-8", "replace")
     parser = ShelfParser()
-    parser.feed(body)
+    parser.feed(html)
     parser.close()
     return parser.rows
 
 
 def main():
-    # The missing API slot is between the Feb 18 and Jan 30 entries. Fetch
-    # adjacent public shelf pages with the observed 30-row page stride.
-    for shelf, start in (("wish", 30), ("collect", 90), ("do", 0)):
-        rows = fetch_shelf(shelf, start)
-        print(f"SHELF={shelf} START={start} PARSED_ROWS={len(rows)}", flush=True)
-        for row in rows:
+    all_rows = {}
+    for shelf, total in (("wish", 750), ("collect", 256), ("do", 51)):
+        shelf_rows = {}
+        for start in range(0, total, 30):
+            rows = fetch_page(shelf, start)
+            ids = [row["id"] for row in rows]
+            duplicates = len(ids) - len(set(ids))
             print(
-                f"  id={row['id']} title={row['title']} date={row['date']} "
-                f"url={row['url']}",
+                f"PAGE shelf={shelf} start={start} rows={len(rows)} "
+                f"unique={len(set(ids))} duplicates={duplicates} "
+                f"expected_at_most={min(30, total-start)}",
                 flush=True,
             )
-        time.sleep(2)
+            for row in rows:
+                shelf_rows[row["id"]] = row
+            time.sleep(1.5)
+        all_rows[shelf] = shelf_rows
+        print(
+            f"SHELF_SUMMARY shelf={shelf} reported={total} "
+            f"unique_subjects={len(shelf_rows)}",
+            flush=True,
+        )
+
+    for shelf, rows in all_rows.items():
+        for row in rows.values():
+            if "2022-01-15" <= row["date"][:10] <= "2022-03-01":
+                print(
+                    f"TARGET shelf={shelf} id={row['id']} "
+                    f"date={row['date']} title={row['title']} url={row['url']}",
+                    flush=True,
+                )
+
+    combined = {}
+    for rows in all_rows.values():
+        combined.update(rows)
+    print(
+        f"COMBINED unique_subjects={len(combined)} "
+        f"wish={len(all_rows['wish'])} collect={len(all_rows['collect'])} "
+        f"do={len(all_rows['do'])}",
+        flush=True,
+    )
 
 
 if __name__ == "__main__":
