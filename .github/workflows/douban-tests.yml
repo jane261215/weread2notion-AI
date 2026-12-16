@@ -1,0 +1,44 @@
+name: Douban tests
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "src/weread2notion/douban.py"
+      - "src/weread2notion/douban_sync.py"
+      - "tests/**"
+      - ".github/workflows/douban-tests.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "src/weread2notion/douban.py"
+      - "src/weread2notion/douban_sync.py"
+      - "tests/**"
+      - ".github/workflows/douban-tests.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: douban-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install package and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[test]"
+      - name: Run tests
+        run: pytest -q
