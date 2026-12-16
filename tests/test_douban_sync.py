@@ -187,6 +187,43 @@ def test_verified_supplement_not_applied_to_small_or_book_feeds():
     assert rows == {}
 
 
+def test_fetch_all_status_specific_feed_uses_status_filter(monkeypatch):
+    calls = []
+    def fake_page(kind, start, count=20, status=None):
+        calls.append((kind, start, count, status))
+        ids = range(start, min(start + count, 3))
+        return {
+            "total": 3,
+            "interests": [
+                {"status":"doing","subject":{"id":str(i),"title":f"Watching {i}"}}
+                for i in ids
+            ],
+        }
+    monkeypatch.setattr("weread2notion.douban_sync.fetch_page", fake_page)
+    rows = fetch_all(
+        "movie", sleep=lambda _: None, known_unavailable_offsets=set(),
+        status="doing",
+    )
+    assert len(rows) == 3
+    assert calls and all(call[3] == "doing" for call in calls)
+
+
+def test_merge_movie_feeds_deduplicates_and_prefers_doing_status():
+    from weread2notion.douban_sync import merge_movie_feeds
+
+    default = [
+        {"status":"mark","subject":{"id":"1","title":"A"}},
+        {"status":"done","subject":{"id":"2","title":"B"}},
+    ]
+    doing = [
+        {"status":"doing","subject":{"id":"1","title":"A"}},
+        {"status":"doing","subject":{"id":"3","title":"C"}},
+    ]
+    merged = merge_movie_feeds(default, doing)
+    by_id = {item["subject"]["id"]: item for item in merged}
+    assert set(by_id) == {"1", "2", "3"}
+    assert by_id["1"]["status"] == "doing"
+
 def test_fetch_all_only_books_and_movies():
     with pytest.raises(ValueError):
         fetch_all("music")
