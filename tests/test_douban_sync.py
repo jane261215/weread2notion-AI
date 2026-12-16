@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+# Regression coverage includes the user-confirmed missing movie shelf row.
+
 from datetime import datetime, timezone
 
 import pytest
