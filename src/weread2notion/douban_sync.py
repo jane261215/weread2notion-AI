@@ -24,12 +24,16 @@ PAGE_DELAY = 2.5
 REQUEST_TIMEOUT = 30
 REQUEST_RETRIES = 4  # total attempts, including the first request
 REQUEST_RETRY_BASE_DELAY = 3.0
-# The user manually confirmed that the book formerly occupying offset 226
-# (1-based position 227) is no longer catalogued on Douban. The list is
-# newest-first, so newly marked books are expected to shift this historical
-# gap by the increase in total count. If the total drops below the baseline,
-# stop and require a fresh diagnosis rather than guessing.
-KNOWN_UNAVAILABLE_BASELINE = {"book": {"total": 474, "offsets": (226,)}}
+# Confirmed historical omissions from the user's own Douban shelves. The book
+# at offset 226 was checked directly by the user and no longer exists. The movie
+# at offset 124 is the user-confirmed entry "僵尸校园 第一季" (marked 2022-02-12,
+# subject 35030325); the screenshot confirms it is in the "看过" shelf between
+# the adjacent Feb 24 and Jan 30 entries. These unavailable API slots are excluded
+# narrowly; offsets shift with list growth, and totals below baseline fail closed.
+KNOWN_UNAVAILABLE_BASELINE = {
+    "book": {"total": 474, "offsets": (226,)},
+    "movie": {"total": 1006, "offsets": (124,)},
+}
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (compatible; DoubanPersonalArchive/1.0)",
     "Accept": "application/json",
