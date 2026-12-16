@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+import re
 from html.parser import HTMLParser
 from urllib.request import Request, urlopen
 
@@ -96,6 +97,24 @@ def fetch_page(shelf, start):
     return parser.rows
 
 
+def debug_raw_page(shelf, start):
+    url = (
+        f"https://movie.douban.com/people/{USER_ID}/{shelf}"
+        f"?start={start}&sort=time&rating=all&mode=list"
+    )
+    request = Request(url, headers=HEADERS)
+    with urlopen(request, timeout=30) as response:
+        html = response.read().decode("utf-8", "replace")
+    starts = list(re.finditer(r'<li\\b[^>]*id=[\"\\']list\\d+[\"\\'][^>]*>', html, re.I))
+    print(f"RAW_PAGE shelf={shelf} start={start} li_with_subject_ids={len(starts)}", flush=True)
+    for i, match in enumerate(starts):
+        end = starts[i + 1].start() if i + 1 < len(starts) else html.find("</ul>", match.start())
+        snippet = html[match.start():end if end > match.start() else match.end()]
+        plain = re.sub(r"<[^>]+>", " ", snippet)
+        plain = " ".join(plain.split())
+        if any(token in plain for token in ("2022-02", "2022-01", "僵尸校园", "Zombie")):
+            print(f"RAW_MATCH {plain[:1800]}", flush=True)
+
 def main():
     all_rows = {}
     for shelf, total in (("wish", 750), ("collect", 256), ("do", 51)):
@@ -129,6 +148,7 @@ def main():
                     flush=True,
                 )
 
+    debug_raw_page("collect", 90)
     combined = {}
     for rows in all_rows.values():
         combined.update(rows)
