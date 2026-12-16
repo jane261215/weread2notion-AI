@@ -86,13 +86,13 @@ class FakeClient:
 
 def test_sync_creates_new_page_with_explicit_data_source_parent():
     client = FakeClient()
-    writer = DoubanNotion("token", "douban-ds", client=client)
+    writer = DoubanNotion("token", "4374b3b0-b4c3-81c3-9a63-000bdcc3f2fa", client=client)
     item = {"status":"done","subject":{"id":"123","title":"书名"}}
     created, updated = writer.sync([item], "book")
     assert (created, updated) == (1, 0)
     path, method, body = client.calls[-1]
     assert (path, method) == ("pages", "POST")
-    assert body["parent"] == {"type":"data_source_id","data_source_id":"douban-ds"}
+    assert body["parent"] == {"type":"data_source_id","data_source_id":"4374b3b0-b4c3-81c3-9a63-000bdcc3f2fa"}
 
 
 def test_sync_updates_existing_page_and_preserves_first_sync():
@@ -111,3 +111,8 @@ def test_sync_updates_existing_page_and_preserves_first_sync():
     path, method, body = client.calls[-1]
     assert (path, method) == ("pages/page-1", "PATCH")
     assert body["properties"]["首次同步时间"]["date"]["start"] == "2024-01-01T00:00:00+00:00"
+
+
+def test_writer_rejects_any_non_douban_data_source():
+    with pytest.raises(DoubanSyncError, match="not the approved Douban database"):
+        DoubanNotion("token", "wechat-reading-database", client=FakeClient())
