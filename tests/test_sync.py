@@ -419,6 +419,43 @@ def test_book_content_keeps_standalone_image_review():
         image_review["callout"]["children"][0]["image"]["external"]["url"]
         == "https://example.com/note.png"
     )
+def test_book_content_extracts_all_nested_pencil_note_images():
+    blocks = Synchronizer.book_content_blocks(
+        {
+            "chapters": [{"chapterUid": 1, "chapterIdx": 1, "title": "第一章"}],
+            "highlights": [],
+            "reviews": [
+                {
+                    "reviewId": "review-1",
+                    "review": {
+                        "chapterUid": 1,
+                        "content": "",
+                        "pencilNote": {
+                            "imageUrl": "https://example.com/base.png",
+                            "andDrawingUrl": "https://example.com/and.png",
+                            "doddleDrawingUrl": "https://example.com/doodle.png",
+                            "drawingUrl": "https://example.com/drawing.png",
+                        },
+                    },
+                }
+            ],
+        }
+    )
+
+    image_review = blocks[2]
+    assert image_review["callout"]["rich_text"][0]["text"]["content"] == "图片笔记"
+    urls = [
+        item["image"]["external"]["url"]
+        for item in image_review["callout"]["children"]
+    ]
+    assert urls == [
+        "https://example.com/base.png",
+        "https://example.com/and.png",
+        "https://example.com/doodle.png",
+        "https://example.com/drawing.png",
+    ]
+
+
 def test_book_content_keeps_multiple_images_without_duplicates():
     blocks = Synchronizer.book_content_blocks(
         {
