@@ -812,17 +812,16 @@ class Synchronizer:
                     key=lambda item: int(item.get("createTime") or 0),
                 ):
                     image_blocks = [
-    image_block
-    for url in review_image_urls(review)
-    if (image_block := get_image(url)) is not None
-]
-thought_blocks.append(
-    get_callout(
-        review.get("content") or ("图片笔记" if image_blocks else "想法"),
-        "💭",
-        children=image_blocks or None,
-    )
-)
+                        image_block
+                        for url in review_image_urls(review)
+                        if (image_block := get_image(url)) is not None
+                    ]
+                    thought_blocks.append(
+                        get_callout(
+                            review.get("content") or ("图片笔记" if image_blocks else "想法"),
+                            "💭",
+                            children=image_blocks or None,
+                        )
                     )
                 blocks.append(
                     get_callout(
@@ -837,17 +836,17 @@ thought_blocks.append(
                 key=lambda item: int(item.get("createTime") or 0),
             ):
                 abstract = review.get("abstract") or ""
-content = review.get("content") or ""
-image_blocks = [
-    image_block
-    for url in review_image_urls(review)
-    if (image_block := get_image(url)) is not None
-]
-text = (
-    "\n\n".join(part for part in (abstract, content) if part)
-    or ("图片笔记" if image_blocks else "想法")
-)
-blocks.append(get_callout(text, "💭", children=image_blocks or None))
+                content = review.get("content") or ""
+                image_blocks = [
+                    image_block
+                    for url in review_image_urls(review)
+                    if (image_block := get_image(url)) is not None
+                ]
+                text = (
+                    "\n\n".join(part for part in (abstract, content) if part)
+                    or ("图片笔记" if image_blocks else "想法")
+                )
+                blocks.append(get_callout(text, "💭", children=image_blocks or None))
         return blocks
 
     def sync_reading_records(self, days, periods, full: bool = False):
