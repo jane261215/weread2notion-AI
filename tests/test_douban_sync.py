@@ -45,6 +45,25 @@ def test_fetch_all_retries_short_page_at_same_offset(monkeypatch):
     assert len(rows) == 50
 
 
+
+def test_fetch_all_recovers_short_page_with_smaller_chunks(monkeypatch):
+    calls = []
+    def fake_page(kind, start, count=20):
+        calls.append((start, count))
+        if count == 20:
+            ids = [i for i in range(start, min(start + count, 20)) if i != 9]
+        else:
+            ids = range(start, min(start + count, 20))
+        return {"total": 20, "interests": [
+            {"status":"done","subject":{"id":str(i),"title":f"Book {i}"}}
+            for i in ids
+        ]}
+    monkeypatch.setattr("weread2notion.douban_sync.fetch_page", fake_page)
+    rows = fetch_all("book", sleep=lambda _: None)
+    assert len(rows) == 20
+    assert (0, 10) in calls and (10, 10) in calls
+
+
 def test_fetch_all_stops_if_overlapping_scan_incomplete(monkeypatch):
     monkeypatch.setattr("weread2notion.douban_sync.fetch_page",
                         lambda *a, **k: {"total": 2, "interests": [
