@@ -6,7 +6,9 @@ from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
+import socket
+import ssl
 
 from notion_client import Client
 
@@ -19,6 +21,9 @@ API_URL = f"https://m.douban.com/rexxar/api/v2/user/{USER_ID}/interests"
 # Smaller pages were verified during the initial probe and reduce silent omissions.
 PAGE_SIZE = 20
 PAGE_DELAY = 2.5
+REQUEST_TIMEOUT = 30
+REQUEST_RETRIES = 4  # total attempts, including the first request
+REQUEST_RETRY_BASE_DELAY = 3.0
 # The user manually confirmed that the book formerly occupying offset 226
 # (1-based position 227) is no longer catalogued on Douban. The list is
 # newest-first, so newly marked books are expected to shift this historical
@@ -36,25 +41,55 @@ class DoubanSyncError(RuntimeError):
     pass
 
 
-def fetch_page(kind: str, start: int, count: int = PAGE_SIZE) -> dict[str, Any]:
+def fetch_page(
+    kind: str,
+    start: int,
+    count: int = PAGE_SIZE,
+    sleep=time.sleep,
+) -> dict[str, Any]:
     query = urlencode({"type": kind, "start": start, "count": count})
     request = Request(f"{API_URL}?{query}", headers=HEADERS)
-    try:
-        with urlopen(request, timeout=20) as response:
-            if response.status != 200:
-                raise DoubanSyncError(f"Douban returned HTTP {response.status}")
-            import json
-            data = json.loads(response.read().decode("utf-8"))
-    except HTTPError as exc:
-        if exc.code in (403, 429):
-            raise DoubanSyncError(
-                f"Douban returned HTTP {exc.code}; stopped to avoid triggering restrictions"
-            ) from exc
-        raise DoubanSyncError(f"Douban request failed: HTTP {exc.code}") from exc
-    except DoubanSyncError:
-        raise
-    except Exception as exc:
-        raise DoubanSyncError(f"Douban request failed: {type(exc).__name__}") from exc
+
+    for attempt in range(REQUEST_RETRIES):
+        try:
+            with urlopen(request, timeout=REQUEST_TIMEOUT) as response:
+                if response.status != 200:
+                    raise DoubanSyncError(f"Douban returned HTTP {response.status}")
+                import json
+                data = json.loads(response.read().decode("utf-8"))
+            break
+        except HTTPError as exc:
+            if exc.code in (403, 429):
+                raise DoubanSyncError(
+                    f"Douban returned HTTP {exc.code}; stopped to avoid triggering restrictions"
+                ) from exc
+            if exc.code not in (408, 425, 500, 502, 503, 504) or attempt + 1 >= REQUEST_RETRIES:
+                raise DoubanSyncError(f"Douban request failed: HTTP {exc.code}") from exc
+            delay = REQUEST_RETRY_BASE_DELAY * (2 ** attempt)
+            print(
+                f"Douban transient HTTP {exc.code}; "
+                f"retrying request {attempt + 2}/{REQUEST_RETRIES} in {delay:g}s"
+            )
+            sleep(delay)
+        except (URLError, TimeoutError, socket.timeout, ssl.SSLError, ConnectionError) as exc:
+            if attempt + 1 >= REQUEST_RETRIES:
+                raise DoubanSyncError(
+                    f"Douban request failed after {REQUEST_RETRIES} attempts: "
+                    f"{type(exc).__name__}"
+                ) from exc
+            delay = REQUEST_RETRY_BASE_DELAY * (2 ** attempt)
+            print(
+                f"Douban transient network error ({type(exc).__name__}); "
+                f"retrying request {attempt + 2}/{REQUEST_RETRIES} in {delay:g}s"
+            )
+            sleep(delay)
+        except DoubanSyncError:
+            raise
+        except Exception as exc:
+            raise DoubanSyncError(f"Douban request failed: {type(exc).__name__}") from exc
+    else:
+        raise DoubanSyncError("Douban request exhausted retries")
+
     if not isinstance(data, dict) or not isinstance(data.get("interests"), list):
         raise DoubanSyncError("Douban response format changed; refusing partial import")
     return data
