@@ -67,3 +67,5 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+# Execute this focused probe via the pull_request workflow trigger.
