@@ -130,18 +130,18 @@ class WeReadClient:
             page = fetch(
                 "笔记", "/review/list/mine", bookid=book_id, synckey=synckey, count=100
             )
-           for item in (page.get("reviews") or []):
-    if not isinstance(item, dict):
-        continue
+            for item in (page.get("reviews") or []):
+                if not isinstance(item, dict):
+                    continue
 
-    nested_review = item.get("review")
-    if isinstance(nested_review, dict):
-        review = {**item, **nested_review}
-        review.pop("review", None)
-    else:
-        review = item
+                nested_review = item.get("review")
+                if isinstance(nested_review, dict):
+                    review = {**item, **nested_review}
+                    review.pop("review", None)
+                else:
+                    review = item
 
-    reviews.append(review)
+                reviews.append(review)
             if not page.get("hasMore"):
                 break
             next_key = page.get("synckey")
