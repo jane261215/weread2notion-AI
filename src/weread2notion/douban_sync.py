@@ -57,7 +57,7 @@ def fetch_all(kind: str, sleep=time.sleep) -> list[dict[str, Any]]:
         raise ValueError("Only book and movie interests are in scope")
     first = fetch_page(kind, 0)
     total = first.get("total")
-    if not isinstance(total, int) or total < 0:
+    if not isinstance(total, int) or isinstance(total, bool) or total < 0:
         raise DoubanSyncError("Douban did not provide a valid total count")
     items = list(first["interests"])
     start = len(items)
@@ -71,11 +71,16 @@ def fetch_all(kind: str, sleep=time.sleep) -> list[dict[str, Any]]:
             )
         items.extend(batch)
         start += len(batch)
-    # Deduplicate on the stable Douban subject ID; malformed rows fail closed.
+    # Deduplicate on stable Douban IDs, then verify the API total was actually covered.
     unique: dict[str, dict[str, Any]] = {}
     for item in items:
         normalized = normalize_interest(item, kind)
         unique[normalized["豆瓣ID"]] = item
+    if len(unique) < total:
+        raise DoubanSyncError(
+            f"Douban pagination incomplete: received {len(unique)} unique records "
+            f"for total {total}; no records written"
+        )
     return list(unique.values())
 
 
@@ -148,7 +153,7 @@ class DoubanNotion:
             "状态": {"select": {"name": record["状态"]}},
             "豆瓣ID": {"rich_text": _rich_text(record["豆瓣ID"])},
             "来源说明": {"rich_text": _rich_text(
-                "来自豆瓣公开书影音标记接口；独立长评未能匿名读取，故标记为部分内容。"
+                "来自豆瓣公开书籍和电影标记接口；独立长评未能匿名读取，故标记为部分内容。"
             )},
             "最后同步时间": {"date": {"start": now}},
             "首次同步时间": {"date": {"start": first_sync}},
