@@ -13,6 +13,7 @@ from notion_client import Client
 from .douban import normalize_interest
 
 USER_ID = "102913809"
+DOUBAN_DATA_SOURCE_ID = "4374b3b0-b4c3-81c3-9a63-000bdcc3f2fa"
 API_URL = f"https://m.douban.com/rexxar/api/v2/user/{USER_ID}/interests"
 PAGE_SIZE = 50
 PAGE_DELAY = 2.5
@@ -103,12 +104,14 @@ class DoubanNotion:
     """Dedicated writer: only talks to the configured Douban data source."""
 
     def __init__(self, token: str, data_source_id: str, client=None):
-        if not token or not data_source_id:
+        if not token:
+            raise DoubanSyncError("Missing NOTION_TOKEN")
+        if data_source_id != DOUBAN_DATA_SOURCE_ID:
             raise DoubanSyncError(
-                "Missing NOTION_TOKEN or NOTION_DOUBAN_DATA_SOURCE_ID"
+                "Refusing to write: configured data source is not the approved Douban database"
             )
         self.client = client or Client(auth=token, notion_version="2025-09-03")
-        self.data_source_id = data_source_id
+        self.data_source_id = DOUBAN_DATA_SOURCE_ID
 
     def request(self, path: str, method: str = "GET", body=None):
         return self.client.request(path=path, method=method, body=body)
