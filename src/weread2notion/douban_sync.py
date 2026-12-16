@@ -59,18 +59,39 @@ def fetch_all(kind: str, sleep=time.sleep) -> list[dict[str, Any]]:
     total = first.get("total")
     if not isinstance(total, int) or isinstance(total, bool) or total < 0:
         raise DoubanSyncError("Douban did not provide a valid total count")
-    items = list(first["interests"])
-    start = len(items)
-    while start < total:
-        sleep(PAGE_DELAY)
-        page = fetch_page(kind, start)
-        batch = page["interests"]
-        if not batch:
+
+    # Douban may transiently omit one or more rows from an otherwise successful
+    # page. Retry the same fixed offset and merge by subject ID before advancing.
+    items: list[dict[str, Any]] = []
+    for start in range(0, total, PAGE_SIZE):
+        if start:
+            sleep(PAGE_DELAY)
+            page = fetch_page(kind, start)
+        else:
+            page = first
+        expected = min(PAGE_SIZE, total - start)
+        page_items = list(page["interests"])
+        page_unique: dict[str, dict[str, Any]] = {}
+        for item in page_items:
+            record = normalize_interest(item, kind)
+            page_unique[record["豆瓣ID"]] = item
+
+        attempts = 1
+        while len(page_unique) < expected and attempts < 3:
+            sleep(PAGE_DELAY)
+            retry_page = fetch_page(kind, start)
+            for item in retry_page["interests"]:
+                record = normalize_interest(item, kind)
+                page_unique[record["豆瓣ID"]] = item
+            attempts += 1
+
+        if len(page_unique) < expected:
             raise DoubanSyncError(
-                f"Douban pagination stopped early at {start}/{total}; no records written"
+                f"Douban page at offset {start} returned {len(page_unique)} unique "
+                f"records after {attempts} attempts; expected {expected}; no records written"
             )
-        items.extend(batch)
-        start += len(batch)
+        items.extend(page_unique.values())
+
     # Deduplicate on stable Douban IDs, then verify the API total was actually covered.
     unique: dict[str, dict[str, Any]] = {}
     for item in items:
