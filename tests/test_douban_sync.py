@@ -23,7 +23,7 @@ def test_fetch_all_pages_and_deduplicates(monkeypatch):
             for i in ids
         ]}
     monkeypatch.setattr("weread2notion.douban_sync.fetch_page", fake_page)
-    rows = fetch_all("book", sleep=lambda _: None)
+    rows = fetch_all("book", sleep=lambda _: None, known_unavailable_offsets=set())
     assert calls == [0, 10, 20, 30, 40, 50]
     assert len(rows) == 51
 
@@ -40,7 +40,7 @@ def test_fetch_all_retries_short_page_at_same_offset(monkeypatch):
             for i in ids
         ]}
     monkeypatch.setattr("weread2notion.douban_sync.fetch_page", fake_page)
-    rows = fetch_all("book", sleep=lambda _: None)
+    rows = fetch_all("book", sleep=lambda _: None, known_unavailable_offsets=set())
     assert calls[:2] == [0, 0]
     assert len(rows) == 50
 
@@ -59,7 +59,7 @@ def test_fetch_all_recovers_short_page_with_smaller_chunks(monkeypatch):
             for i in ids
         ]}
     monkeypatch.setattr("weread2notion.douban_sync.fetch_page", fake_page)
-    rows = fetch_all("book", sleep=lambda _: None)
+    rows = fetch_all("book", sleep=lambda _: None, known_unavailable_offsets=set())
     assert len(rows) == 20
     assert (0, 10) in calls and (10, 10) in calls
 
@@ -69,8 +69,8 @@ def test_fetch_all_stops_if_overlapping_scan_incomplete(monkeypatch):
                         lambda *a, **k: {"total": 2, "interests": [
                             {"status":"done","subject":{"id":"1","title":"A"}}
                         ]})
-    with pytest.raises(DoubanSyncError, match="overlapping and fallback scans"):
-        fetch_all("book", sleep=lambda _: None)
+    with pytest.raises(DoubanSyncError, match="no records written"):
+        fetch_all("book", sleep=lambda _: None, known_unavailable_offsets=set())
 
 
 def test_fetch_all_only_books_and_movies():
@@ -148,3 +148,76 @@ def test_sync_updates_existing_page_and_preserves_first_sync():
 def test_writer_rejects_any_non_douban_data_source():
     with pytest.raises(DoubanSyncError, match="not the approved Douban database"):
         DoubanNotion("token", "wechat-reading-database", client=FakeClient())
+
+
+
+def _book_interest(subject_id: int) -> dict:
+    return {
+        "status": "mark",
+        "create_time": "2019-03-21 12:00:00",
+        "comment": "",
+        "rating": None,
+        "subject": {
+            "id": str(subject_id),
+            "title": f"测试书籍{subject_id}",
+            "author": ["作者"],
+            "url": f"https://book.douban.com/subject/{subject_id}/",
+        },
+    }
+
+
+def test_fetch_all_excludes_only_user_confirmed_unavailable_offset(monkeypatch):
+    def fake_page(kind, start, count=20):
+        assert kind == "book"
+        return {
+            "total": 3,
+            "interests": [
+                _book_interest(position + 1)
+                for position in range(start, min(start + count, 3))
+                if position != 1
+            ],
+        }
+
+    monkeypatch.setattr("weread2notion.douban_sync.fetch_page", fake_page)
+    rows = fetch_all(
+        "book", sleep=lambda _: None, known_unavailable_offsets={1}
+    )
+    assert {row["subject"]["id"] for row in rows} == {"1", "3"}
+
+
+def test_fetch_all_still_rejects_an_unconfirmed_missing_offset(monkeypatch):
+    def fake_page(kind, start, count=20):
+        return {
+            "total": 3,
+            "interests": [
+                _book_interest(position + 1)
+                for position in range(start, min(start + count, 3))
+                if position != 1
+            ],
+        }
+
+    monkeypatch.setattr("weread2notion.douban_sync.fetch_page", fake_page)
+    with pytest.raises(DoubanSyncError, match="no records written"):
+        fetch_all("book", sleep=lambda _: None, known_unavailable_offsets=set())
+
+
+def test_known_missing_book_slot_shifts_when_new_records_are_added(monkeypatch):
+    monkeypatch.setattr(
+        "weread2notion.douban_sync.KNOWN_UNAVAILABLE_BASELINE",
+        {"book": {"total": 3, "offsets": (1,)}},
+    )
+
+    def fake_page(kind, start, count=20):
+        assert kind == "book"
+        return {
+            "total": 4,
+            "interests": [
+                _book_interest(position + 1)
+                for position in range(start, min(start + count, 4))
+                if position != 2
+            ],
+        }
+
+    monkeypatch.setattr("weread2notion.douban_sync.fetch_page", fake_page)
+    rows = fetch_all("book", sleep=lambda _: None)
+    assert {row["subject"]["id"] for row in rows} == {"1", "2", "4"}
