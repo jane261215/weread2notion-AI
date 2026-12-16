@@ -115,6 +115,7 @@ def probe_kind(kind):
     print("PRIVATE_FLAGS:", private_count)
     print("SAMPLE_LIMIT_REACHED:", "yes" if checked < (expected_total or 0) else "no")
     print("DECISION=bounded_pagination_sample_complete")
+    return True
 
 
 if __name__ == "__main__":
