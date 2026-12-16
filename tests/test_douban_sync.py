@@ -79,6 +79,52 @@ def test_fetch_all_stops_if_chunk_scan_incomplete_without_single_item_probes(mon
     assert all(count != 1 for _, count in calls)
 
 
+def test_fetch_all_reports_exact_unknown_gap_after_short_chunk(monkeypatch):
+    calls = []
+
+    def fake_page(kind, start, count=20):
+        calls.append((start, count))
+        end = min(start + count, 20)
+        ids = [i for i in range(start, end) if i != 7]
+        if count == 1:
+            ids = [] if start == 7 else [start]
+        return {
+            "total": 20,
+            "interests": [
+                {"status":"done","subject":{"id":str(i),"title":f"Movie {i}"}}
+                for i in ids
+            ],
+        }
+
+    monkeypatch.setattr("weread2notion.douban_sync.fetch_page", fake_page)
+    with pytest.raises(DoubanSyncError, match=r"empty position\(s\) \[7\]"):
+        fetch_all("movie", sleep=lambda _: None, known_unavailable_offsets=set())
+    assert (7, 1) in calls
+
+
+def test_fetch_all_recovers_short_chunk_when_exact_probes_are_complete(monkeypatch):
+    calls = []
+
+    def fake_page(kind, start, count=20):
+        calls.append((start, count))
+        end = min(start + count, 20)
+        ids = list(range(start, end))
+        if count == 20:
+            ids.remove(7)
+        return {
+            "total": 20,
+            "interests": [
+                {"status":"done","subject":{"id":str(i),"title":f"Movie {i}"}}
+                for i in ids
+            ],
+        }
+
+    monkeypatch.setattr("weread2notion.douban_sync.fetch_page", fake_page)
+    rows = fetch_all("movie", sleep=lambda _: None, known_unavailable_offsets=set())
+    assert len(rows) == 20
+    assert all((i, 1) in calls for i in range(10))
+
+
 def test_fetch_all_only_books_and_movies():
     with pytest.raises(ValueError):
         fetch_all("music")
