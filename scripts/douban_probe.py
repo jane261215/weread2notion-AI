@@ -75,6 +75,27 @@ def probe_kind(kind):
             print("DECISION=unexpected_response_shape")
             return True
 
+        # Print only structural metadata from the first returned record.
+        # Never print titles, comments, ratings, URLs, IDs, or other values.
+        if page == 0 and items and isinstance(items[0], dict):
+            first = items[0]
+            print("RECORD_TOP_LEVEL_KEYS:", sorted(first.keys()))
+            nested_shapes = {}
+            for key, value in first.items():
+                if isinstance(value, dict):
+                    nested_shapes[key] = {"type": "object", "keys": sorted(value.keys())}
+                elif isinstance(value, list):
+                    child_keys = sorted({
+                        child_key
+                        for child in value[:3]
+                        if isinstance(child, dict)
+                        for child_key in child.keys()
+                    })
+                    nested_shapes[key] = {"type": "array", "sample_child_keys": child_keys}
+                else:
+                    nested_shapes[key] = {"type": type(value).__name__}
+            print("RECORD_FIELD_SHAPES:", json.dumps(nested_shapes, ensure_ascii=False, sort_keys=True))
+
         total = data.get("total")
         totals.append(total)
         if expected_total is None:
