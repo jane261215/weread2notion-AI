@@ -60,50 +60,33 @@ def fetch_all(kind: str, sleep=time.sleep) -> list[dict[str, Any]]:
     if not isinstance(total, int) or isinstance(total, bool) or total < 0:
         raise DoubanSyncError("Douban did not provide a valid total count")
 
-    # Douban may transiently omit one or more rows from an otherwise successful
-    # page. Retry the same fixed offset and merge by subject ID before advancing.
-    items: list[dict[str, Any]] = []
-    for start in range(0, total, PAGE_SIZE):
-        if start:
-            sleep(PAGE_DELAY)
-            page = fetch_page(kind, start)
-        else:
-            page = first
-        expected = min(PAGE_SIZE, total - start)
-        page_items = list(page["interests"])
-        page_unique: dict[str, dict[str, Any]] = {}
-        for item in page_items:
-            record = normalize_interest(item, kind)
-            page_unique[record["豆瓣ID"]] = item
-
-        attempts = 1
-        while len(page_unique) < expected and attempts < 3:
-            sleep(PAGE_DELAY)
-            retry_page = fetch_page(kind, start)
-            for item in retry_page["interests"]:
-                record = normalize_interest(item, kind)
-                page_unique[record["豆瓣ID"]] = item
-            attempts += 1
-
-        if len(page_unique) < expected:
-            raise DoubanSyncError(
-                f"Douban page at offset {start} returned {len(page_unique)} unique "
-                f"records after {attempts} attempts; expected {expected}; no records written"
-            )
-        items.extend(page_unique.values())
-
-    # Deduplicate on stable Douban IDs, then verify the API total was actually covered.
+    # Douban can omit a row from a page while still returning HTTP 200.
+    # Scan overlapping windows so a row at a page boundary can be recovered
+    # by the next request. Deduplicate only by stable subject ID.
     unique: dict[str, dict[str, Any]] = {}
-    for item in items:
-        normalized = normalize_interest(item, kind)
-        unique[normalized["豆瓣ID"]] = item
+    stride = max(1, PAGE_SIZE // 2)
+    for start in range(0, total, stride):
+        if start == 0:
+            page = first
+        else:
+            sleep(PAGE_DELAY)
+            page = fetch_page(kind, start, count=PAGE_SIZE)
+        page_total = page.get("total")
+        if isinstance(page_total, int) and page_total != total:
+            raise DoubanSyncError(
+                f"Douban total changed during pagination ({total} to {page_total}); "
+                "no records written"
+            )
+        for item in page["interests"]:
+            record = normalize_interest(item, kind)
+            unique[record["豆瓣ID"]] = item
+
     if len(unique) < total:
         raise DoubanSyncError(
-            f"Douban pagination stopped early: received {len(unique)} unique records "
-            f"for total {total}; no records written"
+            f"Douban pagination incomplete: received {len(unique)} unique records "
+            f"for total {total} after overlapping scan; no records written"
         )
     return list(unique.values())
-
 
 def _rich_text(value: Any) -> list[dict[str, Any]]:
     text = str(value or "")
