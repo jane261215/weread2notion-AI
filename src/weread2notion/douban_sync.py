@@ -62,42 +62,97 @@ def fetch_all(kind: str, sleep=time.sleep) -> list[dict[str, Any]]:
     if not isinstance(total, int) or isinstance(total, bool) or total < 0:
         raise DoubanSyncError("Douban did not provide a valid total count")
 
-    # Scan overlapping smaller windows, retrying short pages at the same offset.
-    # Merge every attempt by stable ID and refuse to write an incomplete scan.
+    # Scan overlapping windows. If a normal page stays short, split that
+    # window into smaller requests instead of retrying the same page forever.
+    # Every item is keyed by the unmodified subject.id from Douban.
     unique: dict[str, dict[str, Any]] = {}
     stride = max(1, PAGE_SIZE // 2)
-    for start in range(0, total, stride):
-        expected = min(PAGE_SIZE, total - start)
-        page = first if start == 0 else None
+
+    def collect(page: dict[str, Any], offset: int, expected: int, label: str) -> int:
+        page_total = page.get("total")
+        if isinstance(page_total, int) and page_total != total:
+            raise DoubanSyncError(
+                f"Douban total changed during pagination ({total} to {page_total}); "
+                "no records written"
+            )
+        page_items = page["interests"]
+        page_ids = []
+        for item in page_items:
+            record = normalize_interest(item, kind)
+            page_ids.append(record["豆瓣ID"])
+            unique[record["豆瓣ID"]] = item
+        distinct = len(set(page_ids))
+        duplicates = len(page_ids) - distinct
+        print(
+            f"Douban {kind} {label} offset={offset}: "
+            f"raw={len(page_items)} normalized_unique={distinct} "
+            f"duplicates={duplicates} expected={expected}"
+        )
+        return distinct
+
+    for window_start in range(0, total, stride):
+        expected = min(PAGE_SIZE, total - window_start)
+        page = first if window_start == 0 else None
+        complete = False
         for attempt in range(3):
             if page is None or attempt > 0:
-                if start != 0 or attempt > 0:
+                if window_start != 0 or attempt > 0:
                     sleep(PAGE_DELAY)
-                page = fetch_page(kind, start, count=PAGE_SIZE)
-            page_total = page.get("total")
-            if isinstance(page_total, int) and page_total != total:
-                raise DoubanSyncError(
-                    f"Douban total changed during pagination ({total} to {page_total}); "
-                    "no records written"
-                )
-            page_items = page["interests"]
-            page_ids = []
-            for item in page_items:
-                record = normalize_interest(item, kind)
-                page_ids.append(record["豆瓣ID"])
-                unique[record["豆瓣ID"]] = item
-            if len(page_items) >= expected and len(set(page_ids)) >= expected:
+                page = fetch_page(kind, window_start, count=PAGE_SIZE)
+            distinct = collect(page, window_start, expected, "page")
+            if len(page["interests"]) >= expected and distinct >= expected:
+                complete = True
                 break
             print(
-                f"Douban {kind} page offset {start}: "
-                f"{len(set(page_ids))}/{expected} unique rows; retry {attempt + 1}/3"
+                f"Douban {kind} page offset {window_start} short; "
+                f"retry {attempt + 1}/3"
             )
             page = None
+
+        if not complete:
+            # Split the failing window into non-overlapping half-size requests.
+            # A smaller count can avoid endpoint boundary/short-page anomalies.
+            chunk_size = max(1, PAGE_SIZE // 2)
+            print(
+                f"Douban {kind} page offset {window_start}: "
+                f"falling back to chunks of {chunk_size}"
+            )
+            window_end = window_start + expected
+            for chunk_start in range(window_start, window_end, chunk_size):
+                chunk_expected = min(chunk_size, window_end - chunk_start)
+                chunk_complete = False
+                for attempt in range(3):
+                    if attempt:
+                        sleep(PAGE_DELAY)
+                    chunk = fetch_page(kind, chunk_start, count=chunk_expected)
+                    distinct = collect(
+                        chunk, chunk_start, chunk_expected, "fallback"
+                    )
+                    if (
+                        len(chunk["interests"]) >= chunk_expected
+                        and distinct >= chunk_expected
+                    ):
+                        chunk_complete = True
+                        break
+                    print(
+                        f"Douban {kind} fallback offset {chunk_start} short; "
+                        f"retry {attempt + 1}/3"
+                    )
+                if not chunk_complete:
+                    print(
+                        f"Douban {kind} fallback offset {chunk_start} "
+                        "remained incomplete; continuing overlapping scan"
+                    )
 
     if len(unique) < total:
         raise DoubanSyncError(
             f"Douban pagination incomplete: received {len(unique)} unique records "
-            f"for total {total} after overlapping scan; no records written"
+            f"for total {total} after overlapping and fallback scans; no records written"
+        )
+    if len(unique) > total:
+        raise DoubanSyncError(
+            f"Douban returned {len(unique)} unique records for total {total}; "
+            "refusing ambiguous import"
         )
     return list(unique.values())
 
