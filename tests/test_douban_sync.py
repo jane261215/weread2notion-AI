@@ -66,7 +66,7 @@ def test_fetch_all_recovers_short_page_with_smaller_chunks(monkeypatch):
     assert (0, 10) in calls and (10, 10) in calls
 
 
-def test_fetch_all_stops_if_chunk_scan_incomplete_without_single_item_probes(monkeypatch):
+def test_fetch_all_uses_bounded_exact_probes_after_short_chunk(monkeypatch):
     calls = []
     def short_page(kind, start, count=20):
         calls.append((start, count))
@@ -76,7 +76,7 @@ def test_fetch_all_stops_if_chunk_scan_incomplete_without_single_item_probes(mon
     monkeypatch.setattr("weread2notion.douban_sync.fetch_page", short_page)
     with pytest.raises(DoubanSyncError, match="no records written"):
         fetch_all("book", sleep=lambda _: None, known_unavailable_offsets=set())
-    assert all(count != 1 for _, count in calls)
+    assert any(count == 1 for _, count in calls)
 
 
 def test_fetch_all_reports_exact_unknown_gap_after_short_chunk(monkeypatch):
@@ -109,7 +109,7 @@ def test_fetch_all_recovers_short_chunk_when_exact_probes_are_complete(monkeypat
         calls.append((start, count))
         end = min(start + count, 20)
         ids = list(range(start, end))
-        if count == 20:
+        if count in (10, 20):
             ids.remove(7)
         return {
             "total": 20,
