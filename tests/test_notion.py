@@ -548,6 +548,49 @@ def test_generated_content_is_written_before_the_old_block_is_deleted(monkeypatc
     ]
 
 
+def test_generated_image_note_payload_preserves_nested_image_block(monkeypatch):
+    notion = NotionWorkspace("token", "page", "version", client=Client())
+    writes = []
+
+    def request(path, method="GET", body=None, query=None):
+        if method == "GET":
+            return {"results": []}
+        writes.append((path, body))
+        if path == "blocks/page-1/children":
+            return {"results": [{"id": "new-block"}]}
+        return {"results": []}
+
+    monkeypatch.setattr(notion, "request", request)
+    image_url = "https://example.com/handwritten-note.png"
+    children = [
+        {
+            "type": "callout",
+            "callout": {
+                "rich_text": [
+                    {"type": "text", "text": {"content": "图片笔记"}}
+                ],
+                "icon": {"type": "emoji", "emoji": "💭"},
+                "children": [
+                    {
+                        "type": "image",
+                        "image": {
+                            "type": "external",
+                            "external": {"url": image_url},
+                        },
+                    }
+                ],
+            },
+        }
+    ]
+
+    notion.replace_generated_book_content("page-1", children)
+
+    payload = next(body for path, body in writes if path == "blocks/new-block/children")
+    image_note = payload["children"][1]
+    assert image_note["callout"]["rich_text"][0]["text"]["content"] == "图片笔记"
+    assert image_note["callout"]["children"][0]["image"]["external"]["url"] == image_url
+
+
 def test_old_notes_survive_when_writing_the_new_ones_fails(monkeypatch):
     page = BookPage(fail_on=("PATCH", "blocks/new-block/children"))
     notion = book_page_workspace(monkeypatch, page)
