@@ -19,6 +19,12 @@ API_URL = f"https://m.douban.com/rexxar/api/v2/user/{USER_ID}/interests"
 # Smaller pages were verified during the initial probe and reduce silent omissions.
 PAGE_SIZE = 20
 PAGE_DELAY = 2.5
+# The user manually confirmed that the book formerly occupying offset 226
+# (1-based position 227) is no longer catalogued on Douban. The list is
+# newest-first, so newly marked books are expected to shift this historical
+# gap by the increase in total count. If the total drops below the baseline,
+# stop and require a fresh diagnosis rather than guessing.
+KNOWN_UNAVAILABLE_BASELINE = {"book": {"total": 474, "offsets": (226,)}}
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (compatible; DoubanPersonalArchive/1.0)",
     "Accept": "application/json",
@@ -54,13 +60,51 @@ def fetch_page(kind: str, start: int, count: int = PAGE_SIZE) -> dict[str, Any]:
     return data
 
 
-def fetch_all(kind: str, sleep=time.sleep) -> list[dict[str, Any]]:
+def fetch_all(
+    kind: str,
+    sleep=time.sleep,
+    known_unavailable_offsets: set[int] | frozenset[int] | None = None,
+) -> list[dict[str, Any]]:
     if kind not in {"book", "movie"}:
         raise ValueError("Only book and movie interests are in scope")
     first = fetch_page(kind, 0)
     total = first.get("total")
     if not isinstance(total, int) or isinstance(total, bool) or total < 0:
         raise DoubanSyncError("Douban did not provide a valid total count")
+
+    # One historical book slot is confirmed unavailable by the user. Keep
+    # the exception narrow: only that known position is excluded from the
+    # expected count; every other short page still fails closed.
+    if known_unavailable_offsets is None:
+        baseline = KNOWN_UNAVAILABLE_BASELINE.get(kind)
+        if baseline:
+            if total < baseline["total"]:
+                raise DoubanSyncError(
+                    f"Douban {kind} total decreased below the known-gap baseline "
+                    f"({total} < {baseline['total']}); re-run the read-only gap "
+                    "diagnostic before syncing; no records written"
+                )
+            shift = total - baseline["total"]
+            unavailable = {offset + shift for offset in baseline["offsets"]}
+        else:
+            unavailable = set()
+    else:
+        unavailable = set(known_unavailable_offsets)
+
+    if any(
+        not isinstance(offset, int) or isinstance(offset, bool)
+        or offset < 0 or offset >= total
+        for offset in unavailable
+    ):
+        raise DoubanSyncError("Known unavailable offsets are outside the current list")
+    if unavailable:
+        print(
+            f"Douban {kind}: excluding {len(unavailable)} user-confirmed "
+            f"uncatalogued position(s): {sorted(unavailable)}"
+        )
+
+    def expected_records(start: int, span: int) -> int:
+        return span - sum(start <= offset < start + span for offset in unavailable)
 
     # Scan overlapping windows. If a normal page stays short, split that
     # window into smaller requests instead of retrying the same page forever.
@@ -91,7 +135,8 @@ def fetch_all(kind: str, sleep=time.sleep) -> list[dict[str, Any]]:
         return distinct
 
     for window_start in range(0, total, stride):
-        expected = min(PAGE_SIZE, total - window_start)
+        span = min(PAGE_SIZE, total - window_start)
+        expected = expected_records(window_start, span)
         page = first if window_start == 0 else None
         complete = False
         for attempt in range(3):
@@ -117,14 +162,21 @@ def fetch_all(kind: str, sleep=time.sleep) -> list[dict[str, Any]]:
                 f"Douban {kind} page offset {window_start}: "
                 f"falling back to chunks of {chunk_size}"
             )
-            window_end = window_start + expected
+            window_end = window_start + span
             for chunk_start in range(window_start, window_end, chunk_size):
-                chunk_expected = min(chunk_size, window_end - chunk_start)
+                chunk_span = min(chunk_size, window_end - chunk_start)
+                chunk_expected = expected_records(chunk_start, chunk_span)
+                if chunk_expected == 0:
+                    print(
+                        f"Douban {kind} fallback offset {chunk_start}: "
+                        "entire chunk is a confirmed unavailable position"
+                    )
+                    continue
                 chunk_complete = False
                 for attempt in range(3):
                     if attempt:
                         sleep(PAGE_DELAY)
-                    chunk = fetch_page(kind, chunk_start, count=chunk_expected)
+                    chunk = fetch_page(kind, chunk_start, count=chunk_span)
                     distinct = collect(
                         chunk, chunk_start, chunk_expected, "fallback"
                     )
@@ -147,7 +199,13 @@ def fetch_all(kind: str, sleep=time.sleep) -> list[dict[str, Any]]:
                         f"Douban {kind} fallback offset {chunk_start} "
                         "remained incomplete; probing individual offsets"
                     )
-                    for item_offset in range(chunk_start, chunk_start + chunk_expected):
+                    for item_offset in range(chunk_start, chunk_start + chunk_span):
+                        if item_offset in unavailable:
+                            print(
+                                f"Douban {kind} single offset={item_offset}: "
+                                "confirmed_uncatalogued"
+                            )
+                            continue
                         sleep(PAGE_DELAY)
                         single = fetch_page(kind, item_offset, count=1)
                         single_distinct = collect(
@@ -159,15 +217,18 @@ def fetch_all(kind: str, sleep=time.sleep) -> list[dict[str, Any]]:
                                 "record_unavailable"
                             )
 
-    if len(unique) < total:
+    expected_total = total - len(unavailable)
+    if len(unique) < expected_total:
         raise DoubanSyncError(
             f"Douban pagination incomplete: received {len(unique)} unique records "
-            f"for total {total} after overlapping and fallback scans; no records written"
+            f"for {expected_total} expected accessible records (reported total "
+            f"{total}, confirmed unavailable positions {len(unavailable)}); "
+            "no records written"
         )
-    if len(unique) > total:
+    if len(unique) > expected_total:
         raise DoubanSyncError(
-            f"Douban returned {len(unique)} unique records for total {total}; "
-            "refusing ambiguous import"
+            f"Douban returned {len(unique)} unique records for "
+            f"{expected_total} expected accessible records; refusing ambiguous import"
         )
     return list(unique.values())
 
