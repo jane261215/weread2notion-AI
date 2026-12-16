@@ -2,6 +2,13 @@ name: Douban module tests
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - "src/weread2notion/douban.py"
+      - "src/weread2notion/douban_sync.py"
+      - "tests/test_douban_normalize.py"
+      - "tests/test_douban_sync.py"
+      - ".github/workflows/douban-unit-tests.yml"
   push:
     branches:
       - feature/douban-sync
