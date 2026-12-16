@@ -78,7 +78,7 @@ def fetch_all(kind: str, sleep=time.sleep) -> list[dict[str, Any]]:
         unique[normalized["豆瓣ID"]] = item
     if len(unique) < total:
         raise DoubanSyncError(
-            f"Douban pagination incomplete: received {len(unique)} unique records "
+            f"Douban pagination stopped early: received {len(unique)} unique records "
             f"for total {total}; no records written"
         )
     return list(unique.values())
