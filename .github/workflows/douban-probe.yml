@@ -22,3 +22,6 @@ jobs:
 
       - name: Probe public Douban API
         run: python scripts/douban_probe.py
+
+      - name: Check public long-review page (anonymous, read-only)
+        run: python scripts/douban_review_probe.py
