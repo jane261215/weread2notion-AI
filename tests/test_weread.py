@@ -145,6 +145,44 @@ def test_reading_days_falls_back_to_monthly_day_buckets():
     assert session.payloads[2]["mode"] == "monthly"
 
 
+def test_book_bundle_preserves_nested_pencil_note_image_metadata():
+    session = Session(
+        [
+            {"bookId": "book-1", "title": "测试书"},
+            {"book": {"progress": 50}},
+            {"chapters": []},
+            {"updated": []},
+            {
+                "reviews": [
+                    {
+                        "reviewId": "review-1",
+                        "review": {
+                            "chapterUid": 8,
+                            "content": "",
+                            "pencilNote": {
+                                "imageUrl": "https://example.com/handwriting.png",
+                                "andDrawingUrl": "https://example.com/drawing.png",
+                                "doddleDrawingUrl": "",
+                            },
+                        },
+                    }
+                ],
+                "hasMore": 0,
+            },
+        ]
+    )
+    bundle = WeReadClient("key", session=session).book_bundle("book-1")
+
+    assert bundle["reviews"][0]["reviewId"] == "review-1"
+    assert bundle["reviews"][0]["chapterUid"] == 8
+    assert bundle["reviews"][0]["pencilNote"]["imageUrl"] == (
+        "https://example.com/handwriting.png"
+    )
+    assert bundle["reviews"][0]["pencilNote"]["andDrawingUrl"] == (
+        "https://example.com/drawing.png"
+    )
+
+
 def test_book_bundle_reports_the_failing_stage():
     client = WeReadClient("key")
     responses = {
