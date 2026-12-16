@@ -426,16 +426,13 @@ def test_book_content_extracts_all_nested_pencil_note_images():
             "highlights": [],
             "reviews": [
                 {
-                    "reviewId": "review-1",
-                    "review": {
-                        "chapterUid": 1,
-                        "content": "",
-                        "pencilNote": {
-                            "imageUrl": "https://example.com/base.png",
-                            "andDrawingUrl": "https://example.com/and.png",
-                            "doddleDrawingUrl": "https://example.com/doodle.png",
-                            "drawingUrl": "https://example.com/drawing.png",
-                        },
+                    "chapterUid": 1,
+                    "content": "",
+                    "pencilNote": {
+                        "imageUrl": "https://example.com/base.png",
+                        "andDrawingUrl": "https://example.com/and.png",
+                        "doddleDrawingUrl": "https://example.com/doodle.png",
+                        "drawingUrl": "https://example.com/drawing.png",
                     },
                 }
             ],
