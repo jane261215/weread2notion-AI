@@ -4,6 +4,8 @@ from datetime import datetime, timezone
 
 import pytest
 
+from urllib.error import HTTPError, URLError
+
 from weread2notion.douban_sync import (
     DoubanNotion,
     DoubanSyncError,
@@ -221,3 +223,75 @@ def test_known_missing_book_slot_shifts_when_new_records_are_added(monkeypatch):
     monkeypatch.setattr("weread2notion.douban_sync.fetch_page", fake_page)
     rows = fetch_all("book", sleep=lambda _: None)
     assert {row["subject"]["id"] for row in rows} == {"1", "2", "4"}
+
+
+def test_fetch_page_retries_transient_ssl_timeout(monkeypatch):
+    import json
+    import weread2notion.douban_sync as sync
+
+    calls = []
+    delays = []
+
+    class Response:
+        status = 200
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self):
+            return json.dumps({"total": 1, "interests": []}).encode()
+
+    def flaky_urlopen(request, timeout):
+        calls.append(timeout)
+        if len(calls) == 1:
+            raise URLError(TimeoutError("SSL handshake timed out"))
+        return Response()
+
+    monkeypatch.setattr(sync, "urlopen", flaky_urlopen)
+    result = sync.fetch_page("book", 0, sleep=delays.append)
+    assert result == {"total": 1, "interests": []}
+    assert len(calls) == 2
+    assert delays == [sync.REQUEST_RETRY_BASE_DELAY]
+
+
+@pytest.mark.parametrize("status", [403, 429])
+def test_fetch_page_does_not_retry_restriction_responses(monkeypatch, status):
+    import weread2notion.douban_sync as sync
+
+    calls = []
+    def forbidden(request, timeout):
+        calls.append(1)
+        raise HTTPError(request.full_url, status, "restricted", {}, None)
+
+    monkeypatch.setattr(sync, "urlopen", forbidden)
+    with pytest.raises(DoubanSyncError, match=f"HTTP {status}"):
+        sync.fetch_page("book", 0, sleep=lambda _: None)
+    assert len(calls) == 1
+
+
+def test_fetch_page_retries_transient_server_error(monkeypatch):
+    import json
+    import weread2notion.douban_sync as sync
+
+    calls = []
+    delays = []
+
+    class Response:
+        status = 200
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self):
+            return json.dumps({"total": 0, "interests": []}).encode()
+
+    def flaky_urlopen(request, timeout):
+        calls.append(1)
+        if len(calls) == 1:
+            raise HTTPError(request.full_url, 503, "unavailable", {}, None)
+        return Response()
+
+    monkeypatch.setattr(sync, "urlopen", flaky_urlopen)
+    assert sync.fetch_page("movie", 0, sleep=delays.append)["total"] == 0
+    assert len(calls) == 2
+    assert delays == [sync.REQUEST_RETRY_BASE_DELAY]
