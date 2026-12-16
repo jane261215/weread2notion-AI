@@ -115,6 +115,10 @@ def test_fetch_all_recovers_short_chunk_with_overlapping_batches(monkeypatch):
         # while a wider overlapping request beginning at 7 can return it.
         if start == 0 and count in (10, 20) and 7 in ids:
             ids.remove(7)
+        # The first overlap contributes a spillover ID but still omits 7;
+        # a later overlap is required to recover the actual missing record.
+        if start == 1 and count == 10 and 7 in ids:
+            ids.remove(7)
         return {
             "total": 20,
             "interests": [
@@ -126,7 +130,7 @@ def test_fetch_all_recovers_short_chunk_with_overlapping_batches(monkeypatch):
     monkeypatch.setattr("weread2notion.douban_sync.fetch_page", fake_page)
     rows = fetch_all("movie", sleep=lambda _: None, known_unavailable_offsets=set())
     assert len(rows) == 20
-    assert (7, 10) in calls or any(start <= 7 < start + count and count > 1 for start, count in calls)
+    assert (2, 10) in calls
     assert all(count != 1 for _, count in calls)
 
 

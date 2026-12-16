@@ -326,8 +326,10 @@ def fetch_all(
                         for item in probe.get("interests", []):
                             record = normalize_interest(item, kind)
                             recovered[record["豆瓣ID"]] = item
-                        if len(recovered) >= chunk_expected:
-                            break
+                        # Continue probing the entire chunk: reaching the
+                        # local count can still include a spillover ID from the
+                        # next chunk. The final feed-wide unique count is the
+                        # authority, so collect every overlapping window first.
                     if len(recovered) < chunk_expected:
                         raise DoubanSyncError(
                             f"Douban {kind} overlapping recovery at offset "
