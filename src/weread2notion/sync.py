@@ -35,7 +35,8 @@ def review_image_urls(review: dict[str, Any]) -> list[str]:
 
     pencil_note = review.get("pencilNote")
     if isinstance(pencil_note, dict):
-        add(pencil_note.get("imageUrl"))
+        for key in ("imageUrl", "andDrawingUrl", "doddleDrawingUrl", "drawingUrl"):
+            add(pencil_note.get(key))
 
     images = review.get("images")
     if isinstance(images, list):
