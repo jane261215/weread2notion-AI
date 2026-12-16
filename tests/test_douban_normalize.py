@@ -53,6 +53,7 @@ def test_normalize_movie_interest_maps_directors_rating_and_status():
     assert row["状态"] == "想看"
     assert row["评分"] == 8.5
     assert row["豆瓣ID"] == "456"
+    assert row["封面图片URL"] == "https://img.example/movie.jpg"
 
 
 def test_normalize_rejects_missing_subject_id():
