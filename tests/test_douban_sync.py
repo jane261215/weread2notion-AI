@@ -109,7 +109,7 @@ def test_fetch_all_recovers_short_chunk_when_exact_probes_are_complete(monkeypat
         calls.append((start, count))
         end = min(start + count, 20)
         ids = list(range(start, end))
-        if count in (10, 20):
+        if count in (10, 20) and 7 in ids:
             ids.remove(7)
         return {
             "total": 20,
