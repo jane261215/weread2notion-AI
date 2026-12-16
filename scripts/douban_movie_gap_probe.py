@@ -75,6 +75,29 @@ def main():
     )
     time.sleep(PAGE_DELAY)
 
+    recovered = {}
+    for attempt in range(1, 5):
+        time.sleep(PAGE_DELAY)
+        data = fetch_page(KIND, WINDOW_START, count=40)
+        items = data.get("interests", [])
+        print(f"\\nrepeat broad window attempt={attempt}: returned={len(items)}")
+        for item in items:
+            subject = item.get("subject") or {}
+            sid = str(subject.get("id", ""))
+            if sid:
+                recovered[sid] = item
+        if SUBJECT_ID in recovered:
+            print("  >>> CONFIRMED subject found in repeat window")
+            print("  " + describe(recovered[SUBJECT_ID]))
+    print(f"\\nrepeat-window union unique={len(recovered)}; target_found={SUBJECT_ID in recovered}")
+
+    for status in ("mark", "doing", "done"):
+        time.sleep(PAGE_DELAY)
+        probe_url(
+            f"user interest status={status} first page",
+            API_URL + "?" + urlencode({"type": KIND, "status": status, "start": 0, "count": 100}),
+        )
+
     variants = [
         ("user interest by subject_id", {"type": KIND, "start": GAP_OFFSET, "count": 1, "subject_id": SUBJECT_ID}),
         ("user interest by subject", {"type": KIND, "start": GAP_OFFSET, "count": 1, "subject": SUBJECT_ID}),
