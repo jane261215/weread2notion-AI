@@ -1,0 +1,41 @@
+name: Douban module tests
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "src/weread2notion/douban.py"
+      - "src/weread2notion/douban_sync.py"
+      - "tests/test_douban_normalize.py"
+      - "tests/test_douban_sync.py"
+      - ".github/workflows/douban-unit-tests.yml"
+  push:
+    branches:
+      - feature/douban-sync
+    paths:
+      - "src/weread2notion/douban.py"
+      - "src/weread2notion/douban_sync.py"
+      - "tests/test_douban_normalize.py"
+      - "tests/test_douban_sync.py"
+      - ".github/workflows/douban-unit-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install package and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[test]"
+      - name: Run Douban tests
+        run: python -m pytest -q tests/test_douban_normalize.py tests/test_douban_sync.py

@@ -1,0 +1,118 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+import pytest
+
+from weread2notion.douban_sync import (
+    DoubanNotion,
+    DoubanSyncError,
+    _plain,
+    _rich_text,
+    fetch_all,
+)
+
+
+def test_fetch_all_pages_and_deduplicates(monkeypatch):
+    calls = []
+    def fake_page(kind, start, count=50):
+        calls.append(start)
+        if start == 0:
+            return {"total": 3, "interests": [
+                {"status":"done","subject":{"id":"1","title":"A"}},
+                {"status":"mark","subject":{"id":"2","title":"B"}},
+            ]}
+        return {"total": 3, "interests": [
+            {"status":"done","subject":{"id":"1","title":"A updated"}},
+            {"status":"doing","subject":{"id":"3","title":"C"}},
+        ]}
+    monkeypatch.setattr("weread2notion.douban_sync.fetch_page", fake_page)
+    rows = fetch_all("book", sleep=lambda _: None)
+    assert calls == [0, 2]
+    assert len(rows) == 3
+
+
+def test_fetch_all_stops_if_pagination_incomplete(monkeypatch):
+    monkeypatch.setattr("weread2notion.douban_sync.fetch_page",
+                        lambda *a, **k: {"total": 2, "interests": [
+                            {"status":"done","subject":{"id":"1","title":"A"}}
+                        ]})
+    with pytest.raises(DoubanSyncError, match="stopped early"):
+        fetch_all("book", sleep=lambda _: None)
+
+
+def test_fetch_all_only_books_and_movies():
+    with pytest.raises(ValueError):
+        fetch_all("music")
+
+
+def test_rich_text_chunks_long_values():
+    chunks = _rich_text("x" * 2001)
+    assert [len(c["text"]["content"]) for c in chunks] == [2000, 1]
+
+
+def test_plain_extracts_title_and_rich_text():
+    assert _plain({"type":"rich_text","rich_text":[{"plain_text":"abc"}]}) == "abc"
+    assert _plain({"type":"title","title":[{"plain_text":"title"}]}) == "title"
+
+
+def test_properties_map_only_schema_fields_and_partial_status():
+    record = {
+        "名称":"书名", "作者/导演/艺人":"作者", "内容类型":"书籍",
+        "豆瓣ID":"123", "状态":"读过", "原始链接":"https://douban.com/subject/123",
+        "封面图片URL":"https://img.example/a.jpg", "发布时间":"2024-01-02",
+        "短评":"短评", "评分":8.0,
+    }
+    props = DoubanNotion.properties(record, "2024-01-01T00:00:00+00:00")
+    assert props["名称"]["title"][0]["text"]["content"] == "书名"
+    assert props["同步状态"]["select"]["name"] == "部分内容"
+    assert props["短评"]["rich_text"][0]["text"]["content"] == "短评"
+    assert props["评分"]["number"] == 8.0
+    assert "原文内容" not in props
+
+
+class FakeClient:
+    def __init__(self, existing=None):
+        self.existing = existing or []
+        self.calls = []
+    def request(self, path, method="GET", body=None):
+        self.calls.append((path, method, body))
+        if path.endswith("/query"):
+            return {"results": self.existing, "has_more": False}
+        if path == "pages":
+            return {"id":"new"}
+        return {"id":"old"}
+
+
+def test_sync_creates_new_page_with_explicit_data_source_parent():
+    client = FakeClient()
+    writer = DoubanNotion("token", "4374b3b0-b4c3-81c3-9a63-000bdcc3f2fa", client=client)
+    item = {"status":"done","subject":{"id":"123","title":"书名"}}
+    created, updated = writer.sync([item], "book")
+    assert (created, updated) == (1, 0)
+    path, method, body = client.calls[-1]
+    assert (path, method) == ("pages", "POST")
+    assert body["parent"] == {"type":"data_source_id","data_source_id":"4374b3b0-b4c3-81c3-9a63-000bdcc3f2fa"}
+
+
+def test_sync_updates_existing_page_and_preserves_first_sync():
+    old = {
+        "id":"page-1",
+        "properties":{
+            "豆瓣ID":{"type":"rich_text","rich_text":[{"plain_text":"123"}]},
+            "首次同步时间":{"date":{"start":"2024-01-01T00:00:00+00:00"}},
+        },
+    }
+    client = FakeClient([old])
+    writer = DoubanNotion("token", "4374b3b0-b4c3-81c3-9a63-000bdcc3f2fa", client=client)
+    item = {"status":"done","subject":{"id":"123","title":"书名"}}
+    created, updated = writer.sync([item], "book")
+    assert (created, updated) == (0, 1)
+    path, method, body = client.calls[-1]
+    assert (path, method) == ("pages/page-1", "PATCH")
+    assert body["properties"]["首次同步时间"]["date"]["start"] == "2024-01-01T00:00:00+00:00"
+
+
+def test_writer_rejects_any_non_douban_data_source():
+    with pytest.raises(DoubanSyncError, match="not the approved Douban database"):
+        DoubanNotion("token", "wechat-reading-database", client=FakeClient())
