@@ -227,12 +227,38 @@ def fetch_all(
                         f"retry {attempt + 1}/3"
                     )
                 if not chunk_complete:
-                    # Fail closed after bounded retries. Per-item probing is
-                    # disabled because it can issue hundreds of slow requests.
-                    raise DoubanSyncError(
-                        f"Douban {kind} pagination incomplete at offset "
-                        f"{chunk_start}; no records written"
-                    )
+                    # The failing chunk is bounded to at most 10 positions.
+                    # Probe only this small range individually to identify an
+                    # exact missing position or recover a transient short page.
+                    missing_positions = []
+                    for probe_offset in range(chunk_start, chunk_start + chunk_span):
+                        sleep(PAGE_DELAY)
+                        probe = fetch_page(kind, probe_offset, count=1)
+                        probe_items = probe.get("interests", [])
+                        if not probe_items:
+                            missing_positions.append(probe_offset)
+                            print(
+                                f"Douban {kind} exact probe offset={probe_offset}: "
+                                "returned=0"
+                            )
+                            continue
+                        distinct = collect(
+                            probe, probe_offset, 1, "exact-probe"
+                        )
+                        if len(probe_items) != 1 or distinct != 1:
+                            raise DoubanSyncError(
+                                f"Douban {kind} exact probe was ambiguous at "
+                                f"offset {probe_offset}; no records written"
+                            )
+                    if missing_positions:
+                        raise DoubanSyncError(
+                            f"Douban {kind} pagination has unconfirmed empty "
+                            f"position(s) {missing_positions}; manual confirmation "
+                            "is required before excluding any position; no records written"
+                        )
+                    # Every exact position was recovered, so the short chunk
+                    # was a page-size/response anomaly rather than a real gap.
+                    chunk_complete = True
 
     expected_total = total - len(unavailable)
     if len(unique) < expected_total:
@@ -366,11 +392,17 @@ def main() -> None:
     token = os.getenv("NOTION_TOKEN", "").strip()
     data_source_id = os.getenv("NOTION_DOUBAN_DATA_SOURCE_ID", "").strip()
     notion = DoubanNotion(token, data_source_id)
+    # Fetch and validate both source lists before writing either one. A
+    # movie pagination failure must not leave a half-completed book-only run.
+    fetched = {kind: fetch_all(kind) for kind in ("book", "movie")}
     totals = {}
     for kind in ("book", "movie"):
-        items = fetch_all(kind)
-        created, updated = notion.sync(items, kind)
-        totals[kind] = {"fetched": len(items), "created": created, "updated": updated}
+        created, updated = notion.sync(fetched[kind], kind)
+        totals[kind] = {
+            "fetched": len(fetched[kind]),
+            "created": created,
+            "updated": updated,
+        }
         time.sleep(PAGE_DELAY)
     print("Douban sync summary:", totals)
 
