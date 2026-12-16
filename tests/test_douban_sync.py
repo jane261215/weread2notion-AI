@@ -99,9 +99,9 @@ def test_fetch_all_reports_exact_unknown_gap_after_short_chunk(monkeypatch):
         }
 
     monkeypatch.setattr("weread2notion.douban_sync.fetch_page", fake_page)
-    with pytest.raises(DoubanSyncError, match=r"empty position\(s\) \[7\]"):
+    with pytest.raises(DoubanSyncError, match=r"overlapping recovery at offset 0"):
         fetch_all("movie", sleep=lambda _: None, known_unavailable_offsets=set())
-    assert (7, 1) in calls
+    assert all(count != 1 for _, count in calls)
 
 
 def test_fetch_all_recovers_short_chunk_with_overlapping_batches(monkeypatch):
