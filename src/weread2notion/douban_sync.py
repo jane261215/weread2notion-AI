@@ -60,26 +60,38 @@ def fetch_all(kind: str, sleep=time.sleep) -> list[dict[str, Any]]:
     if not isinstance(total, int) or isinstance(total, bool) or total < 0:
         raise DoubanSyncError("Douban did not provide a valid total count")
 
-    # Douban can omit a row from a page while still returning HTTP 200.
-    # Scan overlapping windows so a row at a page boundary can be recovered
-    # by the next request. Deduplicate only by stable subject ID.
+    # Douban may transiently omit rows while still returning HTTP 200.
+    # Scan overlapping windows, and retry each short/duplicate page at the
+    # exact same offset before moving on. Merge every attempt by stable ID.
     unique: dict[str, dict[str, Any]] = {}
     stride = max(1, PAGE_SIZE // 5)
     for start in range(0, total, stride):
-        if start == 0:
-            page = first
-        else:
-            sleep(PAGE_DELAY)
-            page = fetch_page(kind, start, count=PAGE_SIZE)
-        page_total = page.get("total")
-        if isinstance(page_total, int) and page_total != total:
-            raise DoubanSyncError(
-                f"Douban total changed during pagination ({total} to {page_total}); "
-                "no records written"
+        expected = min(PAGE_SIZE, total - start)
+        page = first if start == 0 else None
+        for attempt in range(3):
+            if page is None or attempt > 0:
+                if start != 0 or attempt > 0:
+                    sleep(PAGE_DELAY)
+                page = fetch_page(kind, start, count=PAGE_SIZE)
+            page_total = page.get("total")
+            if isinstance(page_total, int) and page_total != total:
+                raise DoubanSyncError(
+                    f"Douban total changed during pagination ({total} to {page_total}); "
+                    "no records written"
+                )
+            page_items = page["interests"]
+            page_ids = []
+            for item in page_items:
+                record = normalize_interest(item, kind)
+                page_ids.append(record["豆瓣ID"])
+                unique[record["豆瓣ID"]] = item
+            if len(page_items) >= expected and len(set(page_ids)) >= expected:
+                break
+            print(
+                f"Douban {kind} page offset {start}: "
+                f"{len(set(page_ids))}/{expected} unique rows; retry {attempt + 1}/3"
             )
-        for item in page["interests"]:
-            record = normalize_interest(item, kind)
-            unique[record["豆瓣ID"]] = item
+            page = None
 
     if len(unique) < total:
         raise DoubanSyncError(
