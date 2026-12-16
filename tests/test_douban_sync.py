@@ -73,7 +73,7 @@ def test_fetch_all_fails_closed_without_single_item_probes(monkeypatch):
     def short_page(kind, start, count=20):
         calls.append((start, count))
         return {"total": 20, "interests": [
-            {"status":"done","subject":{"id":str(start),"title":f"Item {start}"}}
+            {"status":"done","subject":{"id":"only-one","title":"Only one"}}
         ]}
     monkeypatch.setattr("weread2notion.douban_sync.fetch_page", short_page)
     with pytest.raises(DoubanSyncError, match="overlapping recovery"):
