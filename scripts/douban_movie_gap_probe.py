@@ -105,7 +105,7 @@ def debug_raw_page(shelf, start):
     request = Request(url, headers=HEADERS)
     with urlopen(request, timeout=30) as response:
         html = response.read().decode("utf-8", "replace")
-    starts = list(re.finditer(r'<li\\b[^>]*id=[\"\\']list\\d+[\"\\'][^>]*>', html, re.I))
+    starts = list(re.finditer(r'<li[^>]*id="list[0-9]+"[^>]*>', html, re.I))
     print(f"RAW_PAGE shelf={shelf} start={start} li_with_subject_ids={len(starts)}", flush=True)
     for i, match in enumerate(starts):
         end = starts[i + 1].start() if i + 1 < len(starts) else html.find("</ul>", match.start())
