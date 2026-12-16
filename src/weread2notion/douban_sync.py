@@ -64,7 +64,7 @@ def fetch_all(kind: str, sleep=time.sleep) -> list[dict[str, Any]]:
     # Scan overlapping windows so a row at a page boundary can be recovered
     # by the next request. Deduplicate only by stable subject ID.
     unique: dict[str, dict[str, Any]] = {}
-    stride = max(1, PAGE_SIZE // 2)
+    stride = max(1, PAGE_SIZE // 5)
     for start in range(0, total, stride):
         if start == 0:
             page = first
