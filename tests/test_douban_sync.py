@@ -69,7 +69,7 @@ def test_fetch_all_stops_if_overlapping_scan_incomplete(monkeypatch):
                         lambda *a, **k: {"total": 2, "interests": [
                             {"status":"done","subject":{"id":"1","title":"A"}}
                         ]})
-    with pytest.raises(DoubanSyncError, match="overlapping scan"):
+    with pytest.raises(DoubanSyncError, match="overlapping and fallback scans"):
         fetch_all("book", sleep=lambda _: None)
 
 
