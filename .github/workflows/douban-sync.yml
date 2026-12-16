@@ -2,12 +2,13 @@ name: Douban to Notion sync
 
 on:
   workflow_dispatch:
-  push:
+  workflow_run:
+    workflows:
+      - "Douban module tests"
+    types:
+      - completed
     branches:
       - main
-    paths:
-      - ".github/workflows/douban-sync.yml"
-      - "src/weread2notion/douban_sync.py"
   schedule:
     # GitHub scheduled workflows run from the default branch.
     # Merge this workflow to main only after the isolated branch is verified.
@@ -22,6 +23,7 @@ concurrency:
 
 jobs:
   sync:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

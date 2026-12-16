@@ -286,47 +286,49 @@ def fetch_all(
                         f"retry {attempt + 1}/3"
                     )
                 if not chunk_complete:
-                    # The failing chunk is bounded to at most 10 positions.
-                    # Probe only this small range individually to identify an
-                    # exact missing position or recover a transient short page.
-                    missing_positions = []
-                    for probe_offset in range(chunk_start, chunk_start + chunk_span):
-                        sleep(PAGE_DELAY)
-                        probe = fetch_page(kind, probe_offset, count=1)
-                        probe_items = probe.get("interests", [])
-                        if not probe_items:
-                            missing_positions.append(probe_offset)
-                            print(
-                                f"Douban {kind} exact probe offset={probe_offset}: "
-                                "returned=0"
-                            )
+                    # A count=1 request is not reliable on this endpoint: it can
+                    # return an empty list even when the same item is present in
+                    # a wider page. Recover a short chunk with overlapping batch
+                    # windows, merging by stable Douban subject ID.
+                    recovered: dict[str, dict[str, Any]] = {}
+                    for item in chunk.get("interests", []):
+                        record = normalize_interest(item, kind)
+                        recovered[record["豆瓣ID"]] = item
+                    window_end = chunk_start + chunk_span
+                    for probe_offset in range(chunk_start + 1, window_end):
+                        remaining = window_end - probe_offset
+                        probe_count = min(chunk_size, remaining)
+                        if probe_count < 2:
                             continue
-                        distinct = collect(
-                            probe, probe_offset, 1, "exact-probe"
+                        sleep(PAGE_DELAY)
+                        probe = fetch_page(kind, probe_offset, count=probe_count)
+                        collect(
+                            probe, probe_offset,
+                            expected_records(probe_offset, probe_count),
+                            "overlap-probe",
                         )
-                        if len(probe_items) != 1 or distinct != 1:
+                        for item in probe.get("interests", []):
+                            record = normalize_interest(item, kind)
+                            recovered[record["豆瓣ID"]] = item
+                        if len(recovered) == chunk_expected:
+                            break
+                        if len(recovered) > chunk_expected:
                             raise DoubanSyncError(
-                                f"Douban {kind} exact probe was ambiguous at "
-                                f"offset {probe_offset}; no records written"
+                                f"Douban {kind} overlapping recovery returned more "
+                                f"than {chunk_expected} unique records for chunk "
+                                f"at {chunk_start}; no records written"
                             )
-                    if missing_positions:
-                        unverified = [
-                            offset for offset in missing_positions
-                            if offset not in supplemental_offsets
-                        ]
-                        if unverified:
-                            raise DoubanSyncError(
-                                f"Douban {kind} pagination has unconfirmed empty "
-                                f"position(s) {unverified}; manual confirmation "
-                                "is required before excluding any position; no records written"
-                            )
-                        print(
-                            f"Douban {kind}: empty API position(s) "
-                            f"{missing_positions} are covered by screenshot-verified "
-                            "supplemental records"
+                    if len(recovered) != chunk_expected:
+                        raise DoubanSyncError(
+                            f"Douban {kind} overlapping recovery at offset "
+                            f"{chunk_start} found {len(recovered)} unique records; "
+                            f"expected {chunk_expected}; no records written"
                         )
-                    # Every exact position was recovered, so the short chunk
-                    # was a page-size/response anomaly rather than a real gap.
+                    print(
+                        f"Douban {kind} fallback offset={chunk_start}: "
+                        f"overlapping batches recovered {len(recovered)}/"
+                        f"{chunk_expected} unique records"
+                    )
                     chunk_complete = True
 
     # Restore the one row independently verified by the user screenshot.

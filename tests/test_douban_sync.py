@@ -68,17 +68,17 @@ def test_fetch_all_recovers_short_page_with_smaller_chunks(monkeypatch):
     assert (0, 10) in calls and (10, 10) in calls
 
 
-def test_fetch_all_uses_bounded_exact_probes_after_short_chunk(monkeypatch):
+def test_fetch_all_fails_closed_without_single_item_probes(monkeypatch):
     calls = []
     def short_page(kind, start, count=20):
         calls.append((start, count))
-        return {"total": 2, "interests": [
-            {"status":"done","subject":{"id":"1","title":"A"}}
+        return {"total": 20, "interests": [
+            {"status":"done","subject":{"id":"only-one","title":"Only one"}}
         ]}
     monkeypatch.setattr("weread2notion.douban_sync.fetch_page", short_page)
-    with pytest.raises(DoubanSyncError, match="no records written"):
-        fetch_all("book", sleep=lambda _: None, known_unavailable_offsets=set())
-    assert any(count == 1 for _, count in calls)
+    with pytest.raises(DoubanSyncError, match="overlapping recovery"):
+        fetch_all("movie", sleep=lambda _: None, known_unavailable_offsets=set())
+    assert all(count != 1 for _, count in calls)
 
 
 def test_fetch_all_reports_exact_unknown_gap_after_short_chunk(monkeypatch):
@@ -99,19 +99,21 @@ def test_fetch_all_reports_exact_unknown_gap_after_short_chunk(monkeypatch):
         }
 
     monkeypatch.setattr("weread2notion.douban_sync.fetch_page", fake_page)
-    with pytest.raises(DoubanSyncError, match=r"empty position\(s\) \[7\]"):
+    with pytest.raises(DoubanSyncError, match=r"overlapping recovery at offset 0"):
         fetch_all("movie", sleep=lambda _: None, known_unavailable_offsets=set())
-    assert (7, 1) in calls
+    assert all(count != 1 for _, count in calls)
 
 
-def test_fetch_all_recovers_short_chunk_when_exact_probes_are_complete(monkeypatch):
+def test_fetch_all_recovers_short_chunk_with_overlapping_batches(monkeypatch):
     calls = []
 
     def fake_page(kind, start, count=20):
         calls.append((start, count))
         end = min(start + count, 20)
         ids = list(range(start, end))
-        if count in (10, 20) and 7 in ids:
+        # Simulate a flaky page boundary: the first batch misses item 7,
+        # while a wider overlapping request beginning at 7 can return it.
+        if start == 0 and count in (10, 20) and 7 in ids:
             ids.remove(7)
         return {
             "total": 20,
@@ -124,7 +126,8 @@ def test_fetch_all_recovers_short_chunk_when_exact_probes_are_complete(monkeypat
     monkeypatch.setattr("weread2notion.douban_sync.fetch_page", fake_page)
     rows = fetch_all("movie", sleep=lambda _: None, known_unavailable_offsets=set())
     assert len(rows) == 20
-    assert all((i, 1) in calls for i in range(10))
+    assert (7, 10) in calls or any(start <= 7 < start + count and count > 1 for start, count in calls)
+    assert all(count != 1 for _, count in calls)
 
 
 def test_fetch_all_fills_only_the_screenshot_verified_movie_gap(monkeypatch):
