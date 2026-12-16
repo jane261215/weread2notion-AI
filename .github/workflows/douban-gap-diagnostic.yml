@@ -2,6 +2,12 @@ name: Douban gap diagnostic (read-only)
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "scripts/douban_movie_gap_probe.py"
+      - ".github/workflows/douban-gap-diagnostic.yml"
 
 permissions:
   contents: read
@@ -25,5 +31,5 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e .
-      - name: Probe nearby Douban book entries (read-only)
-        run: python scripts/douban_gap_probe.py
+      - name: Probe movie entries around missing offset 124 (read-only)
+        run: python scripts/douban_movie_gap_probe.py
