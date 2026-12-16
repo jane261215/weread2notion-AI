@@ -88,8 +88,14 @@ def fetch_page(
     start: int,
     count: int = PAGE_SIZE,
     sleep=time.sleep,
+    status: str | None = None,
 ) -> dict[str, Any]:
-    query = urlencode({"type": kind, "start": start, "count": count})
+    params = {"type": kind, "start": start, "count": count}
+    if status is not None:
+        if status not in {"mark", "doing", "done"}:
+            raise ValueError("status must be mark, doing, done, or None")
+        params["status"] = status
+    query = urlencode(params)
     request = Request(f"{API_URL}?{query}", headers=HEADERS)
 
     for attempt in range(REQUEST_RETRIES):
@@ -141,10 +147,19 @@ def fetch_all(
     kind: str,
     sleep=time.sleep,
     known_unavailable_offsets: set[int] | frozenset[int] | None = None,
+    status: str | None = None,
 ) -> list[dict[str, Any]]:
     if kind not in {"book", "movie"}:
         raise ValueError("Only book and movie interests are in scope")
-    first = fetch_page(kind, 0)
+    if status not in {None, "mark", "doing", "done"}:
+        raise ValueError("status must be mark, doing, done, or None")
+
+    def request_page(start: int, count: int = PAGE_SIZE) -> dict[str, Any]:
+        if status is None:
+            return fetch_page(kind, start, count=count)
+        return fetch_page(kind, start, count=count, status=status)
+
+    first = request_page(0)
     total = first.get("total")
     if not isinstance(total, int) or isinstance(total, bool) or total < 0:
         raise DoubanSyncError("Douban did not provide a valid total count")
@@ -153,7 +168,7 @@ def fetch_all(
     # the exception narrow: only that known position is excluded from the
     # expected count; every other short page still fails closed.
     if known_unavailable_offsets is None:
-        baseline = KNOWN_UNAVAILABLE_BASELINE.get(kind)
+        baseline = KNOWN_UNAVAILABLE_BASELINE.get(kind) if status is None else None
         if baseline:
             if total < baseline["total"]:
                 raise DoubanSyncError(
@@ -180,7 +195,7 @@ def fetch_all(
             f"uncatalogued position(s): {sorted(unavailable)}"
         )
 
-    supplemental_baseline = VERIFIED_SUPPLEMENTAL_OFFSETS.get(kind)
+    supplemental_baseline = VERIFIED_SUPPLEMENTAL_OFFSETS.get(kind) if status is None else None
     if supplemental_baseline and total >= supplemental_baseline["total"]:
         supplemental_shift = total - supplemental_baseline["total"]
         supplemental_offsets = {
@@ -238,7 +253,7 @@ def fetch_all(
             if page is None or attempt > 0:
                 if window_start != 0 or attempt > 0:
                     sleep(PAGE_DELAY)
-                page = fetch_page(kind, window_start, count=PAGE_SIZE)
+                page = request_page(window_start, count=PAGE_SIZE)
             distinct = collect(page, window_start, expected, "page")
             if len(page["interests"]) >= expected and distinct >= expected:
                 complete = True
@@ -271,7 +286,7 @@ def fetch_all(
                 for attempt in range(3):
                     if attempt:
                         sleep(PAGE_DELAY)
-                    chunk = fetch_page(kind, chunk_start, count=chunk_span)
+                    chunk = request_page(chunk_start, count=chunk_span)
                     distinct = collect(
                         chunk, chunk_start, chunk_expected, "fallback"
                     )
@@ -301,7 +316,7 @@ def fetch_all(
                         if probe_count < 2:
                             continue
                         sleep(PAGE_DELAY)
-                        probe = fetch_page(kind, probe_offset, count=probe_count)
+                        probe = request_page(probe_offset, count=probe_count)
                         collect(
                             probe, probe_offset,
                             expected_records(probe_offset, probe_count),
@@ -333,7 +348,8 @@ def fetch_all(
 
     # Restore the one row independently verified by the user screenshot.
     # This is a keyed supplement, not an ignored gap; unknown gaps still fail closed.
-    merge_verified_supplements(kind, total, unique)
+    if status is None:
+        merge_verified_supplements(kind, total, unique)
 
     expected_total = total - len(unavailable)
     if len(unique) < expected_total:
@@ -349,6 +365,25 @@ def fetch_all(
             f"{expected_total} expected accessible records; refusing ambiguous import"
         )
     return list(unique.values())
+
+
+def merge_movie_feeds(
+    default_items: list[dict[str, Any]],
+    doing_items: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Merge the default movie feed with the separate currently-watching shelf.
+
+    The status-specific feed wins on duplicate IDs so a currently-watching
+    record cannot be overwritten by a stale status in the default feed.
+    """
+    merged: dict[str, dict[str, Any]] = {}
+    for item in default_items:
+        record = normalize_interest(item, "movie")
+        merged[record["豆瓣ID"]] = item
+    for item in doing_items:
+        record = normalize_interest(item, "movie")
+        merged[record["豆瓣ID"]] = item
+    return list(merged.values())
 
 
 def _rich_text(value: Any) -> list[dict[str, Any]]:
@@ -469,7 +504,21 @@ def main() -> None:
     notion = DoubanNotion(token, data_source_id)
     # Fetch and validate both source lists before writing either one. A
     # movie pagination failure must not leave a half-completed book-only run.
-    fetched = {kind: fetch_all(kind) for kind in ("book", "movie")}
+    books = fetch_all("book")
+    # Douban's unfiltered movie feed contains mark + done but omits the
+    # separate currently-watching (doing) shelf. Fetch it explicitly, validate
+    # it independently, then merge by subject ID before any Notion writes.
+    movies = fetch_all("movie")
+    doing_movies = fetch_all("movie", status="doing")
+    fetched = {
+        "book": books,
+        "movie": merge_movie_feeds(movies, doing_movies),
+    }
+    print(
+        "Douban movie feeds validated:",
+        f"default={len(movies)} doing={len(doing_movies)} "
+        f"unique_merged={len(fetched['movie'])}",
+    )
     totals = {}
     for kind in ("book", "movie"):
         created, updated = notion.sync(fetched[kind], kind)
