@@ -15,7 +15,7 @@ from weread2notion.douban_sync import (
 
 def test_fetch_all_pages_and_deduplicates(monkeypatch):
     calls = []
-    def fake_page(kind, start, count=50):
+    def fake_page(kind, start, count=20):
         calls.append(start)
         ids = range(start, min(start + count, 51))
         return {"total": 51, "interests": [
@@ -30,11 +30,11 @@ def test_fetch_all_pages_and_deduplicates(monkeypatch):
 
 def test_fetch_all_retries_short_page_at_same_offset(monkeypatch):
     calls = []
-    def fake_page(kind, start, count=50):
+    def fake_page(kind, start, count=20):
         calls.append(start)
         ids = list(range(start, min(start + count, 50)))
         if start == 0 and calls.count(0) == 1:
-            ids.remove(49)
+            ids.remove(19)
         return {"total": 50, "interests": [
             {"status":"done","subject":{"id":str(i),"title":f"Book {i}"}}
             for i in ids
@@ -52,6 +52,7 @@ def test_fetch_all_stops_if_overlapping_scan_incomplete(monkeypatch):
                         ]})
     with pytest.raises(DoubanSyncError, match="overlapping scan"):
         fetch_all("book", sleep=lambda _: None)
+
 
 def test_fetch_all_only_books_and_movies():
     with pytest.raises(ValueError):
