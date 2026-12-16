@@ -23,11 +23,11 @@ def fetch(shelf,start):
 
 def parse(body):
  rows=[]
- pattern=r'<li id="list(\\d+)" class="item">(.*?)</li>'
+ pattern=r'<li id="list(\d+)" class="item">(.*?)</li>'
  for match in re.finditer(pattern,body,re.S):
   sid,block=match.group(1),match.group(2)
-  a=re.search(r'<div class="title">\\s*<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>',block,re.S)
-  d=re.search(r'<div class="date">\\s*(.*?)\\s*</div>',block,re.S)
+  a=re.search(r'<div class="title">\s*<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>',block,re.S)
+  d=re.search(r'<div class="date">\s*(.*?)\s*</div>',block,re.S)
   title=unescape(re.sub(r"<.*?>","",a.group(2))).strip() if a else ""
   url=unescape(a.group(1)) if a else f"https://movie.douban.com/subject/{sid}/"
   date=unescape(re.sub(r"<.*?>","",d.group(1))).strip() if d else ""
@@ -41,7 +41,7 @@ def main():
   first=fetch(shelf,0)
   title_match=re.search(r"<title>(.*?)</title>",first,re.S)
   title=unescape(title_match.group(1)).strip() if title_match else ""
-  total_match=re.search(r"\\((\\d+)\\)",title)
+  total_match=re.search(r"\((\d+)\)",title)
   if not total_match: raise RuntimeError(f"Cannot read shelf total: {title}")
   total=int(total_match.group(1))
   records={}
