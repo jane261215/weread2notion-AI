@@ -29,7 +29,7 @@ def test_fetch_all_pages_and_deduplicates(monkeypatch):
         ]}
     monkeypatch.setattr("weread2notion.douban_sync.fetch_page", fake_page)
     rows = fetch_all("book", sleep=lambda _: None)
-    assert calls == [0, 10]
+    assert calls == [0, 10, 20, 30, 40, 50]
     assert len(rows) == 51
 
 
@@ -47,7 +47,7 @@ def test_fetch_all_overlapping_window_recovers_missing_row(monkeypatch):
         ]}
     monkeypatch.setattr("weread2notion.douban_sync.fetch_page", fake_page)
     rows = fetch_all("book", sleep=lambda _: None)
-    assert calls == [0, 10]
+    assert calls == [0, 10, 20, 30, 40]
     assert len(rows) == 50
 
 
