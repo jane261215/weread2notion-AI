@@ -15,7 +15,9 @@ from .douban import normalize_interest
 USER_ID = "102913809"
 DOUBAN_DATA_SOURCE_ID = "4374b3b0-b4c3-81c3-9a63-000bdcc3f2fa"
 API_URL = f"https://m.douban.com/rexxar/api/v2/user/{USER_ID}/interests"
-PAGE_SIZE = 50
+# Douban's anonymous endpoint has repeatedly returned short pages at count=50.
+# Smaller pages were verified during the initial probe and reduce silent omissions.
+PAGE_SIZE = 20
 PAGE_DELAY = 2.5
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (compatible; DoubanPersonalArchive/1.0)",
@@ -60,11 +62,10 @@ def fetch_all(kind: str, sleep=time.sleep) -> list[dict[str, Any]]:
     if not isinstance(total, int) or isinstance(total, bool) or total < 0:
         raise DoubanSyncError("Douban did not provide a valid total count")
 
-    # Douban may transiently omit rows while still returning HTTP 200.
-    # Scan overlapping windows, and retry each short/duplicate page at the
-    # exact same offset before moving on. Merge every attempt by stable ID.
+    # Scan overlapping smaller windows, retrying short pages at the same offset.
+    # Merge every attempt by stable ID and refuse to write an incomplete scan.
     unique: dict[str, dict[str, Any]] = {}
-    stride = max(1, PAGE_SIZE // 5)
+    stride = max(1, PAGE_SIZE // 2)
     for start in range(0, total, stride):
         expected = min(PAGE_SIZE, total - start)
         page = first if start == 0 else None
@@ -99,6 +100,7 @@ def fetch_all(kind: str, sleep=time.sleep) -> list[dict[str, Any]]:
             f"for total {total} after overlapping scan; no records written"
         )
     return list(unique.values())
+
 
 def _rich_text(value: Any) -> list[dict[str, Any]]:
     text = str(value or "")
