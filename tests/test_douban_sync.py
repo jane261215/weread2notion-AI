@@ -26,7 +26,7 @@ def test_fetch_all_pages_and_deduplicates(monkeypatch):
         ]}
     monkeypatch.setattr("weread2notion.douban_sync.fetch_page", fake_page)
     rows = fetch_all("book", sleep=lambda _: None, known_unavailable_offsets=set())
-    assert calls == [0, 10, 20, 30, 40, 50]
+    assert calls == [0, 20, 40]
     assert len(rows) == 51
 
 
@@ -66,13 +66,17 @@ def test_fetch_all_recovers_short_page_with_smaller_chunks(monkeypatch):
     assert (0, 10) in calls and (10, 10) in calls
 
 
-def test_fetch_all_stops_if_overlapping_scan_incomplete(monkeypatch):
-    monkeypatch.setattr("weread2notion.douban_sync.fetch_page",
-                        lambda *a, **k: {"total": 2, "interests": [
-                            {"status":"done","subject":{"id":"1","title":"A"}}
-                        ]})
+def test_fetch_all_stops_if_chunk_scan_incomplete_without_single_item_probes(monkeypatch):
+    calls = []
+    def short_page(kind, start, count=20):
+        calls.append((start, count))
+        return {"total": 2, "interests": [
+            {"status":"done","subject":{"id":"1","title":"A"}}
+        ]}
+    monkeypatch.setattr("weread2notion.douban_sync.fetch_page", short_page)
     with pytest.raises(DoubanSyncError, match="no records written"):
         fetch_all("book", sleep=lambda _: None, known_unavailable_offsets=set())
+    assert all(count != 1 for _, count in calls)
 
 
 def test_fetch_all_only_books_and_movies():
