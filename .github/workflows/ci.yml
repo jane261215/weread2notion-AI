@@ -2,7 +2,7 @@ name: tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/weread-image-notes]
   pull_request:
     branches: [main]
 
