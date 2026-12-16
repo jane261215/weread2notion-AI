@@ -139,10 +139,25 @@ def fetch_all(kind: str, sleep=time.sleep) -> list[dict[str, Any]]:
                         f"retry {attempt + 1}/3"
                     )
                 if not chunk_complete:
+                    # Last-resort diagnostic: inspect each absolute offset in
+                    # this short chunk with count=1. This distinguishes a
+                    # pagination boundary anomaly from a record unavailable
+                    # to the anonymous endpoint. Never relax the total guard.
                     print(
                         f"Douban {kind} fallback offset {chunk_start} "
-                        "remained incomplete; continuing overlapping scan"
+                        "remained incomplete; probing individual offsets"
                     )
+                    for item_offset in range(chunk_start, chunk_start + chunk_expected):
+                        sleep(PAGE_DELAY)
+                        single = fetch_page(kind, item_offset, count=1)
+                        single_distinct = collect(
+                            single, item_offset, 1, "single"
+                        )
+                        if len(single["interests"]) != 1 or single_distinct != 1:
+                            print(
+                                f"Douban {kind} single offset={item_offset}: "
+                                "record_unavailable"
+                            )
 
     if len(unique) < total:
         raise DoubanSyncError(
