@@ -107,7 +107,7 @@ class DoubanNotion:
             raise DoubanSyncError(
                 "Missing NOTION_TOKEN or NOTION_DOUBAN_DATA_SOURCE_ID"
             )
-        self.client = client or Client(auth=token, notion_version="2026-03-11")
+        self.client = client or Client(auth=token, notion_version="2025-09-03")
         self.data_source_id = data_source_id
 
     def request(self, path: str, method: str = "GET", body=None):
@@ -170,8 +170,7 @@ class DoubanNotion:
             key = record["豆瓣ID"]
             old = existing.get(key)
             first_sync = (
-                _plain((old.get("properties") or {}).get("豆瓣ID"))
-                and ((old.get("properties") or {}).get("首次同步时间") or {})
+                ((old.get("properties") or {}).get("首次同步时间") or {})
                 .get("date", {}).get("start")
             ) if old else None
             first_sync = first_sync or datetime.now(timezone.utc).isoformat()
