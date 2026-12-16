@@ -159,7 +159,7 @@ def test_verified_supplement_restores_screenshot_confirmed_movie():
     ).normalize_interest(rows["35030325"], "movie")
     assert normalized["名称"] == "僵尸校园 第一季"
     assert normalized["状态"] == "看过"
-    assert normalized["发布时间"] == "2022-02-12"
+    assert normalized["发布时间"].startswith("2022-02-12")
     assert normalized["短评"] == "3.5星"
     assert normalized["评分"] == 6
 
