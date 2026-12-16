@@ -20,8 +20,11 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Probe public Douban API
-        run: python scripts/douban_probe.py
+      - name: Probe public Douban books
+        run: python scripts/douban_probe.py --kind book
+
+      - name: Probe public Douban movies
+        run: python scripts/douban_probe.py --kind movie
 
       - name: Check public long-review page (anonymous, read-only)
         run: python scripts/douban_review_probe.py
