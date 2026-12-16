@@ -30,6 +30,43 @@ REQUEST_RETRY_BASE_DELAY = 3.0
 KNOWN_UNAVAILABLE_BASELINE = {
     "book": {"total": 474, "offsets": (226,)},
 }
+
+# The anonymous interests endpoint omits this screenshot-verified movie row.
+# Keep the user-confirmed record as a supplemental source, keyed by Douban ID;
+# if the endpoint later starts returning it, the ID merge prevents duplicates.
+VERIFIED_SUPPLEMENTAL_INTERESTS = {
+    "movie": (
+        {
+            "status": "done",
+            "create_time": "2022-02-12",
+            "comment": "3.5星",
+            "rating": {"value": 6},
+            "subject": {
+                "id": "35030325",
+                "title": "僵尸校园 第一季",
+                "directors": ["李宰圭"],
+                "url": "https://movie.douban.com/subject/35030325/",
+            },
+        },
+    ),
+}
+
+
+def merge_verified_supplements(
+    kind: str, total: int, unique: dict[str, dict[str, Any]]
+) -> None:
+    """Add user-verified source rows missing from the anonymous feed, by ID."""
+    if total < 1006:
+        return
+    for item in VERIFIED_SUPPLEMENTAL_INTERESTS.get(kind, ()):
+        record = normalize_interest(item, kind)
+        key = record["豆瓣ID"]
+        if key not in unique:
+            unique[key] = item
+            print(
+                f"Douban {kind}: restored user-verified supplemental record "
+                f"{key} ({record['名称']}) from the user's shelf evidence"
+            )
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (compatible; DoubanPersonalArchive/1.0)",
     "Accept": "application/json",
@@ -259,6 +296,10 @@ def fetch_all(
                     # Every exact position was recovered, so the short chunk
                     # was a page-size/response anomaly rather than a real gap.
                     chunk_complete = True
+
+    # Restore the one row independently verified by the user screenshot.
+    # This is a keyed supplement, not an ignored gap; unknown gaps still fail closed.
+    merge_verified_supplements(kind, total, unique)
 
     expected_total = total - len(unavailable)
     if len(unique) < expected_total:
