@@ -1,3 +1,4 @@
+import argparse
 import json
 import time
 import urllib.error
@@ -117,9 +118,15 @@ def probe_kind(kind):
 
 
 if __name__ == "__main__":
-    for index, kind in enumerate(KINDS):
-        keep_going = probe_kind(kind)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--kind", choices=KINDS, required=True)
+    args = parser.parse_args()
+    print(f"START_CATEGORY={args.kind}", flush=True)
+    try:
+        keep_going = probe_kind(args.kind)
+        print(f"CATEGORY_COMPLETED={args.kind}", flush=True)
         if not keep_going:
-            break
-        if index < len(KINDS) - 1:
-            time.sleep(DELAY_SECONDS)
+            raise SystemExit(2)
+    except Exception as error:
+        print(f"CATEGORY_ERROR={args.kind}:{type(error).__name__}", flush=True)
+        raise
