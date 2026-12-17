@@ -109,28 +109,30 @@ def test_fetch_all_recovers_short_chunk_with_overlapping_batches(monkeypatch):
 
     def fake_page(kind, start, count=20):
         calls.append((start, count))
-        end = min(start + count, 20)
+        end = min(start + count, 40)
         ids = list(range(start, end))
-        # Simulate a flaky page boundary: the first batch misses item 7,
-        # while a wider overlapping request beginning at 7 can return it.
+        # The first 20-row page is short by one record, forcing chunk fallback.
+        # The first chunk's initial request and an early overlap still omit 7;
+        # a later overlap can recover it.
         if start == 0 and count in (10, 20) and 7 in ids:
             ids.remove(7)
-        # The first overlap contributes a spillover ID but still omits 7;
-        # a later overlap is required to recover the actual missing record.
         if start == 1 and count == 10 and 7 in ids:
             ids.remove(7)
         return {
-            "total": 20,
+            "total": 40,
             "interests": [
-                {"status":"done","subject":{"id":str(i),"title":f"Movie {i}"}}
+                {"status": "done", "subject": {"id": str(i), "title": f"Movie {i}"}}
                 for i in ids
             ],
         }
 
     monkeypatch.setattr("weread2notion.douban_sync.fetch_page", fake_page)
     rows = fetch_all("movie", sleep=lambda _: None, known_unavailable_offsets=set())
-    assert len(rows) == 20
+    assert len(rows) == 40
     assert (2, 10) in calls
+    # The second half of the original 20-row window must still be fetched
+    # after overlap recovery in the first half.
+    assert (10, 10) in calls
     assert all(count != 1 for _, count in calls)
 
 
