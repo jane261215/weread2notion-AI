@@ -369,7 +369,11 @@ def fetch_all(
 
     # Restore the one row independently verified by the user screenshot.
     # This is a keyed supplement, not an ignored gap; unknown gaps still fail closed.
-    if status is None:
+    if (
+        status is None
+        and supplemental_baseline
+        and total >= supplemental_baseline["total"]
+    ):
         merge_verified_supplements(kind, total, unique)
         # The screenshot-verified supplemental movie row represents one source
         # interest row when the anonymous endpoint omits it. Count it only when
