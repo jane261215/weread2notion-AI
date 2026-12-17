@@ -1,0 +1,34 @@
+name: Douban status feeds read-only probe
+
+on:
+  push:
+    branches:
+      - diagnose/douban-status-feeds-v2
+    paths:
+      - "scripts/douban_status_feed_probe_v2.py"
+      - ".github/workflows/douban-status-feed-probe.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: douban-status-feed-probe-v2
+  cancel-in-progress: false
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install package
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e .
+      - name: Probe movie status feeds (read-only)
+        run: python scripts/douban_status_feed_probe_v2.py
