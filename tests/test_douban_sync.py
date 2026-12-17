@@ -32,6 +32,42 @@ def test_fetch_all_pages_and_deduplicates(monkeypatch):
     assert len(rows) == 51
 
 
+def test_fetch_all_counts_distinct_interest_rows_not_subjects(monkeypatch):
+    def fake_page(kind, start, count=20):
+        assert kind == "movie"
+        return {
+            "total": 2,
+            "interests": [
+                {"id": "interest-1", "status": "done",
+                 "subject": {"id": "same-subject", "title": "Same film"}},
+                {"id": "interest-2", "status": "done",
+                 "subject": {"id": "same-subject", "title": "Same film"}},
+            ],
+        }
+
+    monkeypatch.setattr("weread2notion.douban_sync.fetch_page", fake_page)
+    rows = fetch_all("movie", sleep=lambda _: None, known_unavailable_offsets=set())
+    assert len(rows) == 1
+    assert rows[0]["subject"]["id"] == "same-subject"
+
+
+def test_fetch_all_rejects_repeated_interest_row_ids(monkeypatch):
+    def fake_page(kind, start, count=20):
+        return {
+            "total": 2,
+            "interests": [
+                {"id": "same-interest", "status": "done",
+                 "subject": {"id": "subject-1", "title": "Film 1"}},
+                {"id": "same-interest", "status": "done",
+                 "subject": {"id": "subject-2", "title": "Film 2"}},
+            ],
+        }
+
+    monkeypatch.setattr("weread2notion.douban_sync.fetch_page", fake_page)
+    with pytest.raises(DoubanSyncError, match="overlapping recovery|pagination incomplete"):
+        fetch_all("movie", sleep=lambda _: None, known_unavailable_offsets=set())
+
+
 def test_fetch_all_retries_short_page_at_same_offset(monkeypatch):
     calls = []
     def fake_page(kind, start, count=20):
