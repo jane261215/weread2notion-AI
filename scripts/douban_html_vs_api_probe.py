@@ -28,9 +28,9 @@ def parse_shelf_rows(source: str) -> tuple[set[str], set[str], list[str]]:
     list_ids: set[str] = set()
     row_link_ids: set[str] = set()
     rows_without_list_id: list[str] = []
-    for block in re.findall(r"<li\\b[^>]*>.*?</li>", source, flags=re.I | re.S):
-        list_match = re.search(r"""\\bid=["']list(\\d+)["']""", block, flags=re.I)
-        links = set(re.findall(r"/subject/(\\d+)(?:/|\\?|[""'])", block, flags=re.I))
+    for block in re.findall(r"<li\b[^>]*>.*?</li>", source, flags=re.I | re.S):
+        list_match = re.search(r"""\bid=["']list(\d+)["']""", block, flags=re.I)
+        links = set(re.findall(r"/subject/(\d+)", block, flags=re.I))
         if list_match:
             list_ids.add(list_match.group(1))
         if links:
@@ -49,7 +49,7 @@ def main() -> None:
         ("done", "collect", 256),
         ("doing", "do", 51),
     ):
-        print(f"\\n=== READ-ONLY comparison status={status} shelf={shelf} ===", flush=True)
+        print(f"\n=== READ-ONLY comparison status={status} shelf={shelf} ===", flush=True)
         api_ids: set[str] = set()
         first = fetch_page("movie", 0, count=20, status=status)
         total = first.get("total")
