@@ -20,8 +20,8 @@ def fetch_page(shelf: str, start: int) -> str:
 
 def parse_ids(source: str) -> set[str]:
     result: set[str] = set()
-    for block in re.findall(r"<li\\b[^>]*>.*?</li>", source, flags=re.I | re.S):
-        result.update(re.findall(r"/subject/(\\d+)", block, flags=re.I))
+    for block in re.findall(r"<li\b[^>]*>.*?</li>", source, flags=re.I | re.S):
+        result.update(re.findall(r"/subject/(\d+)", block, flags=re.I))
     return result
 
 
