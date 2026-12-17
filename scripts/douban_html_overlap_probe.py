@@ -28,10 +28,11 @@ def fetch(url: str) -> tuple[str, int]:
 
 def main() -> None:
     for domain, shelf, expected in SHELVES:
-        host = "movie" if domain == "movie" else "book"
+        host = domain
         ids: list[str] = []
         reported_total = None
-        for start in range(0, expected or 10000, PAGE_SIZE):
+        start = 0
+        while start == 0 or (reported_total is not None and start < reported_total):
             url = (
                 f"https://{host}.douban.com/people/{USER_ID}/{shelf}"
                 f"?start={start}&sort=time&rating=all&mode=list"
@@ -48,6 +49,8 @@ def main() -> None:
                     reported_total = page_total
                 elif page_total != reported_total:
                     raise SystemExit(f"TOTAL_CHANGED shelf={domain}:{shelf} start={start}")
+            if reported_total is None:
+                raise SystemExit(f"NO_REPORTED_TOTAL shelf={domain}:{shelf} start={start} title={title_text!r}")
             hrefs = re.findall(r"""href=["']([^"']+)["']""", source, re.I)
             page_ids = []
             for href in hrefs:
@@ -62,9 +65,8 @@ def main() -> None:
             )
             ids.extend(page_ids)
             if not page_ids:
-                break
-            if reported_total is not None and start + PAGE_SIZE >= reported_total:
-                break
+                raise SystemExit(f"EMPTY_PAGE shelf={domain}:{shelf} start={start}")
+            start += PAGE_SIZE
         unique = set(ids)
         print(
             f"HTML_SHELF_SUMMARY shelf={domain}:{shelf} "
