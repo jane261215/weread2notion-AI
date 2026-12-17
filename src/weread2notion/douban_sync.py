@@ -83,6 +83,19 @@ class DoubanSyncError(RuntimeError):
     pass
 
 
+def _interest_record_id(item: dict[str, Any], kind: str) -> str:
+    """Return the source interest-row ID, distinct from its subject ID.
+
+    Douban pagination counts interest rows. Subject IDs are only the Notion
+    upsert key and may legitimately repeat across distinct interest rows.
+    Older fixtures without an interest ID fall back to subject ID.
+    """
+    value = item.get("id")
+    if value is not None and str(value).strip():
+        return str(value).strip()
+    return normalize_interest(item, kind)["豆瓣ID"]
+
+
 def fetch_page(
     kind: str,
     start: int,
@@ -218,8 +231,11 @@ def fetch_all(
     # Scan non-overlapping windows to halve normal request volume. If a page
     # stays short, split it into smaller bounded chunks. Never fall back to
     # one request per item: that can turn a bad page into a workflow timeout.
-    # Every item is keyed by the unmodified subject.id from Douban.
+    # Validate pagination with source interest-row IDs; deduplicate Notion
+    # entries separately with subject IDs.
     unique: dict[str, dict[str, Any]] = {}
+    seen_interest_ids: set[str] = set()
+    source_subject_ids: set[str] = set()
     stride = PAGE_SIZE
 
     def collect(page: dict[str, Any], offset: int, expected: int, label: str) -> int:
@@ -230,19 +246,26 @@ def fetch_all(
                 "no records written"
             )
         page_items = page["interests"]
-        page_ids = []
+        page_interest_ids = []
+        page_subject_ids = set()
         for item in page_items:
             record = normalize_interest(item, kind)
-            page_ids.append(record["豆瓣ID"])
-            unique[record["豆瓣ID"]] = item
-        distinct = len(set(page_ids))
-        duplicates = len(page_ids) - distinct
+            interest_id = _interest_record_id(item, kind)
+            page_interest_ids.append(interest_id)
+            seen_interest_ids.add(interest_id)
+            subject_id = record["豆瓣ID"]
+            page_subject_ids.add(subject_id)
+            source_subject_ids.add(subject_id)
+            unique[subject_id] = item
+        distinct_interest_ids = len(set(page_interest_ids))
+        duplicates = len(page_items) - distinct_interest_ids
         print(
             f"Douban {kind} {label} offset={offset}: "
-            f"raw={len(page_items)} normalized_unique={distinct} "
-            f"duplicates={duplicates} expected={expected}"
+            f"raw={len(page_items)} unique_interest_ids={distinct_interest_ids} "
+            f"unique_subject_ids={len(page_subject_ids)} "
+            f"duplicate_interest_rows={duplicates} expected_rows={expected}"
         )
-        return distinct
+        return distinct_interest_ids
 
     for window_start in range(0, total, stride):
         span = min(PAGE_SIZE, total - window_start)
@@ -310,7 +333,7 @@ def fetch_all(
                     recovered: dict[str, dict[str, Any]] = {}
                     for item in chunk.get("interests", []):
                         record = normalize_interest(item, kind)
-                        recovered[record["豆瓣ID"]] = item
+                        recovered[_interest_record_id(item, kind)] = item
                     recovery_end = chunk_start + chunk_span
                     for probe_offset in range(chunk_start + 1, recovery_end):
                         probe_count = min(chunk_size, total - probe_offset)
@@ -325,7 +348,7 @@ def fetch_all(
                         )
                         for item in probe.get("interests", []):
                             record = normalize_interest(item, kind)
-                            recovered[record["豆瓣ID"]] = item
+                            recovered[_interest_record_id(item, kind)] = item
                         # Continue probing the entire chunk: reaching the
                         # local count can still include a spillover ID from the
                         # next chunk. The final feed-wide unique count is the
@@ -348,20 +371,33 @@ def fetch_all(
     # This is a keyed supplement, not an ignored gap; unknown gaps still fail closed.
     if status is None:
         merge_verified_supplements(kind, total, unique)
+        # The screenshot-verified supplemental movie row represents one source
+        # interest row when the anonymous endpoint omits it. Count it only when
+        # its subject was not already present in the fetched source rows.
+        for item in VERIFIED_SUPPLEMENTAL_INTERESTS.get(kind, ()):
+            subject_id = normalize_interest(item, kind)["豆瓣ID"]
+            if subject_id not in source_subject_ids:
+                seen_interest_ids.add(f"verified-supplement:{subject_id}")
 
     expected_total = total - len(unavailable)
-    if len(unique) < expected_total:
+    if len(seen_interest_ids) < expected_total:
         raise DoubanSyncError(
-            f"Douban pagination incomplete: received {len(unique)} unique records "
-            f"for {expected_total} expected accessible records (reported total "
-            f"{total}, confirmed unavailable positions {len(unavailable)}); "
-            "no records written"
+            f"Douban pagination incomplete: received {len(seen_interest_ids)} "
+            f"unique source interest rows and {len(unique)} unique subjects "
+            f"for {expected_total} expected accessible interest rows "
+            f"(reported total {total}, confirmed unavailable positions "
+            f"{len(unavailable)}); no records written"
         )
-    if len(unique) > expected_total:
+    if len(seen_interest_ids) > expected_total:
         raise DoubanSyncError(
-            f"Douban returned {len(unique)} unique records for "
-            f"{expected_total} expected accessible records; refusing ambiguous import"
+            f"Douban returned {len(seen_interest_ids)} unique source interest rows "
+            f"for {expected_total} expected accessible rows; refusing ambiguous import"
         )
+    print(
+        f"Douban {kind} integrity verified: "
+        f"source_interest_rows={len(seen_interest_ids)} "
+        f"unique_subjects={len(unique)}"
+    )
     return list(unique.values())
 
 
