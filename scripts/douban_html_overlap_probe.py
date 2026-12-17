@@ -9,40 +9,74 @@ HEADERS = {
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
     "Accept-Language": "zh-CN,zh;q=0.9",
 }
+PAGE_SIZE = 15
+SHELVES = (
+    ("movie", "wish", 750),
+    ("movie", "collect", 256),
+    ("movie", "do", 51),
+    ("book", "wish", None),
+    ("book", "collect", None),
+    ("book", "do", None),
+)
+
+
+def fetch(url: str) -> tuple[str, int]:
+    request = Request(url, headers=HEADERS)
+    with urlopen(request, timeout=30) as response:
+        return response.read().decode("utf-8", "replace"), response.status
 
 
 def main() -> None:
-    for shelf in ("wish", "collect", "do"):
-        url = f"https://movie.douban.com/people/{USER_ID}/{shelf}?start=0&sort=time&rating=all&mode=list"
-        request = Request(url, headers=HEADERS)
-        with urlopen(request, timeout=30) as response:
-            source = response.read().decode("utf-8", "replace")
+    for domain, shelf, expected in SHELVES:
+        host = "movie" if domain == "movie" else "book"
+        ids: list[str] = []
+        reported_total = None
+        for start in range(0, expected or 10000, PAGE_SIZE):
+            url = (
+                f"https://{host}.douban.com/people/{USER_ID}/{shelf}"
+                f"?start={start}&sort=time&rating=all&mode=list"
+            )
+            source, status = fetch(url)
+            if status != 200:
+                raise SystemExit(f"HTTP_FAILURE shelf={domain}:{shelf} start={start} status={status}")
+            title = re.search(r"<title[^>]*>(.*?)</title>", source, re.I | re.S)
+            title_text = " ".join(unescape(title.group(1)).split()) if title else ""
+            count_match = re.search(r"\((\d+)\)", title_text)
+            if count_match:
+                page_total = int(count_match.group(1))
+                if reported_total is None:
+                    reported_total = page_total
+                elif page_total != reported_total:
+                    raise SystemExit(f"TOTAL_CHANGED shelf={domain}:{shelf} start={start}")
+            hrefs = re.findall(r"""href=["']([^"']+)["']""", source, re.I)
+            page_ids = []
+            for href in hrefs:
+                match = re.search(r"/subject/(\d+)/?", unescape(href))
+                if match:
+                    page_ids.append(match.group(1))
+            page_ids = list(dict.fromkeys(page_ids))
             print(
-                f"PAGE_META shelf={shelf} status={response.status} "
-                f"final_url={response.geturl()} content_type={response.headers.get('Content-Type')} "
-                f"bytes={len(source)}",
+                f"HTML_PAGE shelf={domain}:{shelf} start={start} "
+                f"title={title_text[:100]!r} page_subjects={len(page_ids)}",
                 flush=True,
             )
-        title = re.search(r"<title[^>]*>(.*?)</title>", source, flags=re.I | re.S)
-        title_text = " ".join(unescape(title.group(1)).split()) if title else "NO_TITLE"
-        print(f"PAGE_TITLE shelf={shelf} title={title_text[:200]}", flush=True)
-        li_count = len(re.findall(r"<li\\b", source, re.I))
-        subject_count = len(re.findall(r"/subject/\\d+", source, re.I))
-        captcha = bool(re.search(r"captcha|验证码|异常请求|安全验证", source, re.I))
-        hrefs = re.findall(r"""href=["']([^"']+)["']""", source, re.I)
-        subject_hrefs = [href for href in hrefs if "subject" in href.lower()]
-        subject_pos = source.lower().find("subject")
-        subject_context = source[max(0, subject_pos - 180):subject_pos + 320] if subject_pos >= 0 else "NO_SUBJECT_TOKEN"
+            ids.extend(page_ids)
+            if not page_ids:
+                break
+            if reported_total is not None and start + PAGE_SIZE >= reported_total:
+                break
+        unique = set(ids)
         print(
-            f"PAGE_MARKERS shelf={shelf} li={li_count} "
-            f"subject_links={subject_count} subject_tokens={source.lower().count('subject')} "
-            f"href_count={len(hrefs)} captcha={captcha}",
+            f"HTML_SHELF_SUMMARY shelf={domain}:{shelf} "
+            f"reported_total={reported_total} page_rows={len(ids)} "
+            f"unique_subjects={len(unique)} duplicate_subjects={len(ids)-len(unique)}",
             flush=True,
         )
-        print(f"PAGE_SUBJECT_HREFS shelf={shelf} hrefs={subject_hrefs[:8]}", flush=True)
-        print(f"PAGE_SUBJECT_CONTEXT shelf={shelf} context={subject_context[:500]}", flush=True)
-        visible = " ".join(unescape(re.sub(r"<[^>]+>", " ", source)).split())
-        print(f"PAGE_TEXT_SAMPLE shelf={shelf} text={visible[:450]}", flush=True)
+        if expected is not None and len(unique) != expected:
+            raise SystemExit(
+                f"HTML_SHELF_INCOMPLETE shelf={domain}:{shelf} "
+                f"expected={expected} got={len(unique)}"
+            )
 
 
 if __name__ == "__main__":
