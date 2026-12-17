@@ -311,8 +311,8 @@ def fetch_all(
                     for item in chunk.get("interests", []):
                         record = normalize_interest(item, kind)
                         recovered[record["豆瓣ID"]] = item
-                    window_end = chunk_start + chunk_span
-                    for probe_offset in range(chunk_start + 1, window_end):
+                    recovery_end = chunk_start + chunk_span
+                    for probe_offset in range(chunk_start + 1, recovery_end):
                         probe_count = min(chunk_size, total - probe_offset)
                         if probe_count < 2:
                             continue
