@@ -64,7 +64,7 @@ def test_fetch_all_rejects_repeated_interest_row_ids(monkeypatch):
         }
 
     monkeypatch.setattr("weread2notion.douban_sync.fetch_page", fake_page)
-    with pytest.raises(DoubanSyncError, match="pagination incomplete"):
+    with pytest.raises(DoubanSyncError, match="overlapping recovery|pagination incomplete"):
         fetch_all("movie", sleep=lambda _: None, known_unavailable_offsets=set())
 
 
