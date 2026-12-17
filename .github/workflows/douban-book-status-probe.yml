@@ -1,0 +1,34 @@
+name: Douban book status feed diagnostic
+
+on:
+  push:
+    branches:
+      - diagnose/douban-html-overlap
+    paths:
+      - "scripts/douban_book_status_probe.py"
+      - ".github/workflows/douban-book-status-probe.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: douban-book-status-probe
+  cancel-in-progress: false
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install package
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e .
+      - name: Probe book status feeds
+        run: python scripts/douban_book_status_probe.py
