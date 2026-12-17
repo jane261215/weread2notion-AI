@@ -27,6 +27,7 @@ def fetch(url: str) -> tuple[str, int]:
 
 
 def main() -> None:
+    problems: list[str] = []
     for domain, shelf, expected in SHELVES:
         host = domain
         ids: list[str] = []
@@ -39,7 +40,8 @@ def main() -> None:
             )
             source, status = fetch(url)
             if status != 200:
-                raise SystemExit(f"HTTP_FAILURE shelf={domain}:{shelf} start={start} status={status}")
+                problems.append(f"HTTP_FAILURE shelf={domain}:{shelf} start={start} status={status}")
+                break
             title = re.search(r"<title[^>]*>(.*?)</title>", source, re.I | re.S)
             title_text = " ".join(unescape(title.group(1)).split()) if title else ""
             count_match = re.search(r"\((\d+)\)", title_text)
@@ -50,7 +52,8 @@ def main() -> None:
                 elif page_total != reported_total:
                     raise SystemExit(f"TOTAL_CHANGED shelf={domain}:{shelf} start={start}")
             if reported_total is None:
-                raise SystemExit(f"NO_REPORTED_TOTAL shelf={domain}:{shelf} start={start} title={title_text!r}")
+                problems.append(f"NO_REPORTED_TOTAL shelf={domain}:{shelf} start={start} title={title_text!r}")
+                break
             hrefs = re.findall(r"""href=["']([^"']+)["']""", source, re.I)
             page_ids = []
             for href in hrefs:
@@ -65,7 +68,8 @@ def main() -> None:
             )
             ids.extend(page_ids)
             if not page_ids:
-                raise SystemExit(f"EMPTY_PAGE shelf={domain}:{shelf} start={start}")
+                problems.append(f"EMPTY_PAGE shelf={domain}:{shelf} start={start}")
+                break
             start += PAGE_SIZE
         unique = set(ids)
         print(
@@ -74,11 +78,16 @@ def main() -> None:
             f"unique_subjects={len(unique)} duplicate_subjects={len(ids)-len(unique)}",
             flush=True,
         )
-        if expected is not None and len(unique) != expected:
-            raise SystemExit(
-                f"HTML_SHELF_INCOMPLETE shelf={domain}:{shelf} "
-                f"expected={expected} got={len(unique)}"
+        if len(unique) != reported_total:
+            problems.append(
+                f"HTML_SHELF_COUNT_MISMATCH shelf={domain}:{shelf} "
+                f"reported_total={reported_total} unique_subjects={len(unique)}"
             )
+        print(f"HTML_IDS shelf={domain}:{shelf} ids={\",\".join(sorted(unique))}", flush=True)
+    if problems:
+        for problem in problems:
+            print(problem, flush=True)
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
