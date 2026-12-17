@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-import time
+from html import unescape
 from urllib.request import Request, urlopen
 
 USER_ID = "102913809"
@@ -11,40 +11,29 @@ HEADERS = {
 }
 
 
-def fetch_page(shelf: str, start: int) -> str:
-    url = f"https://movie.douban.com/people/{USER_ID}/{shelf}?start={start}&sort=time&rating=all&mode=list"
-    request = Request(url, headers=HEADERS)
-    with urlopen(request, timeout=30) as response:
-        return response.read().decode("utf-8", "replace")
-
-
-def parse_ids(source: str) -> set[str]:
-    result: set[str] = set()
-    for block in re.findall(r"<li\b[^>]*>.*?</li>", source, flags=re.I | re.S):
-        result.update(re.findall(r"/subject/(\d+)", block, flags=re.I))
-    return result
-
-
 def main() -> None:
-    for shelf, total in (("wish", 750), ("collect", 256), ("do", 51)):
-        ids: set[str] = set()
-        page_count = 0
-        for start in range(0, total, 20):
-            source = fetch_page(shelf, start)
-            page_ids = parse_ids(source)
-            ids.update(page_ids)
-            page_count += 1
+    for shelf in ("wish", "collect", "do"):
+        url = f"https://movie.douban.com/people/{USER_ID}/{shelf}?start=0&sort=time&rating=all&mode=list"
+        request = Request(url, headers=HEADERS)
+        with urlopen(request, timeout=30) as response:
+            source = response.read().decode("utf-8", "replace")
             print(
-                f"OVERLAP_PAGE shelf={shelf} start={start} "
-                f"page_ids={len(page_ids)} union_so_far={len(ids)}",
+                f"PAGE_META shelf={shelf} status={response.status} "
+                f"final_url={response.geturl()} content_type={response.headers.get('Content-Type')} "
+                f"bytes={len(source)}",
                 flush=True,
             )
-            time.sleep(1.5)
+        title = re.search(r"<title[^>]*>(.*?)</title>", source, flags=re.I | re.S)
+        title_text = " ".join(unescape(title.group(1)).split()) if title else "NO_TITLE"
+        print(f"PAGE_TITLE shelf={shelf} title={title_text[:200]}", flush=True)
         print(
-            f"OVERLAP_SUMMARY shelf={shelf} reported={total} "
-            f"pages={page_count} unique_subjects={len(ids)}",
+            f"PAGE_MARKERS shelf={shelf} li={len(re.findall(r'<li\\b', source, re.I))} "
+            f"subject_links={len(re.findall(r'/subject/\\d+', source, re.I))} "
+            f"captcha={bool(re.search(r'captcha|验证码|异常请求|安全验证', source, re.I))}",
             flush=True,
         )
+        visible = " ".join(unescape(re.sub(r"<[^>]+>", " ", source)).split())
+        print(f"PAGE_TEXT_SAMPLE shelf={shelf} text={visible[:450]}", flush=True)
 
 
 if __name__ == "__main__":
