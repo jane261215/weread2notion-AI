@@ -26,10 +26,12 @@ def main() -> None:
         title = re.search(r"<title[^>]*>(.*?)</title>", source, flags=re.I | re.S)
         title_text = " ".join(unescape(title.group(1)).split()) if title else "NO_TITLE"
         print(f"PAGE_TITLE shelf={shelf} title={title_text[:200]}", flush=True)
+        li_count = len(re.findall(r"<li\\b", source, re.I))
+        subject_count = len(re.findall(r"/subject/\\d+", source, re.I))
+        captcha = bool(re.search(r"captcha|验证码|异常请求|安全验证", source, re.I))
         print(
-            f"PAGE_MARKERS shelf={shelf} li={len(re.findall(r'<li\\b', source, re.I))} "
-            f"subject_links={len(re.findall(r'/subject/\\d+', source, re.I))} "
-            f"captcha={bool(re.search(r'captcha|验证码|异常请求|安全验证', source, re.I))}",
+            f"PAGE_MARKERS shelf={shelf} li={li_count} "
+            f"subject_links={subject_count} captcha={captcha}",
             flush=True,
         )
         visible = " ".join(unescape(re.sub(r"<[^>]+>", " ", source)).split())
