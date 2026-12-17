@@ -83,7 +83,8 @@ def main() -> None:
                 f"HTML_SHELF_COUNT_MISMATCH shelf={domain}:{shelf} "
                 f"reported_total={reported_total} unique_subjects={len(unique)}"
             )
-        print(f"HTML_IDS shelf={domain}:{shelf} ids={\",\".join(sorted(unique))}", flush=True)
+        ids_text = ",".join(sorted(unique))
+        print(f"HTML_IDS shelf={domain}:{shelf} ids={ids_text}", flush=True)
     if problems:
         for problem in problems:
             print(problem, flush=True)
