@@ -37,4 +37,15 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e .
       - name: Probe book status feeds
-        run: python scripts/douban_book_status_probe.py
+        shell: bash
+        run: |
+          set -o pipefail
+          python -u scripts/douban_book_status_probe.py 2>&1 | tee douban-book-probe.log
+      - name: Preserve diagnostic log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: douban-book-probe-log
+          path: douban-book-probe.log
+          if-no-files-found: warn
+          retention-days: 7
