@@ -1,0 +1,30 @@
+name: Douban overlapping HTML shelf probe
+
+on:
+  push:
+    branches:
+      - diagnose/douban-html-overlap
+    paths:
+      - "scripts/douban_html_overlap_probe.py"
+      - ".github/workflows/douban-html-overlap.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: douban-html-overlap
+  cancel-in-progress: false
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run overlapping public shelf probe
+        run: python scripts/douban_html_overlap_probe.py
