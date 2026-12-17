@@ -29,11 +29,18 @@ def main() -> None:
         li_count = len(re.findall(r"<li\\b", source, re.I))
         subject_count = len(re.findall(r"/subject/\\d+", source, re.I))
         captcha = bool(re.search(r"captcha|验证码|异常请求|安全验证", source, re.I))
+        hrefs = re.findall(r"""href=["']([^"']+)["']""", source, re.I)
+        subject_hrefs = [href for href in hrefs if "subject" in href.lower()]
+        subject_pos = source.lower().find("subject")
+        subject_context = source[max(0, subject_pos - 180):subject_pos + 320] if subject_pos >= 0 else "NO_SUBJECT_TOKEN"
         print(
             f"PAGE_MARKERS shelf={shelf} li={li_count} "
-            f"subject_links={subject_count} captcha={captcha}",
+            f"subject_links={subject_count} subject_tokens={source.lower().count('subject')} "
+            f"href_count={len(hrefs)} captcha={captcha}",
             flush=True,
         )
+        print(f"PAGE_SUBJECT_HREFS shelf={shelf} hrefs={subject_hrefs[:8]}", flush=True)
+        print(f"PAGE_SUBJECT_CONTEXT shelf={shelf} context={subject_context[:500]}", flush=True)
         visible = " ".join(unescape(re.sub(r"<[^>]+>", " ", source)).split())
         print(f"PAGE_TEXT_SAMPLE shelf={shelf} text={visible[:450]}", flush=True)
 
