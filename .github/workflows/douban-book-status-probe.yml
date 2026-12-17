@@ -1,0 +1,51 @@
+name: Douban book status feed diagnostic
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "scripts/douban_book_status_probe.py"
+      - ".github/workflows/douban-book-status-probe.yml"
+  push:
+    branches:
+      - diagnose/douban-html-overlap
+    paths:
+      - "scripts/douban_book_status_probe.py"
+      - ".github/workflows/douban-book-status-probe.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: douban-book-status-probe
+  cancel-in-progress: false
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install package
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e .
+      - name: Probe book status feeds
+        shell: bash
+        run: |
+          set -o pipefail
+          python -u scripts/douban_book_status_probe.py 2>&1 | tee douban-book-probe.log
+      - name: Preserve diagnostic log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: douban-book-probe-log
+          path: douban-book-probe.log
+          if-no-files-found: warn
+          retention-days: 7
