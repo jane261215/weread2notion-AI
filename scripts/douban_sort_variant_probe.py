@@ -26,9 +26,9 @@ def parse_shelf_rows(source: str) -> tuple[set[str], set[str], list[str]]:
     list_ids: set[str] = set()
     row_link_ids: set[str] = set()
     rows_without_list_id: list[str] = []
-    for block in re.findall(r"<li\\b[^>]*>.*?</li>", source, flags=re.I | re.S):
-        list_match = re.search(r"""\\bid=["']list(\\d+)["']""", block, flags=re.I)
-        links = set(re.findall(r"/subject/(\\d+)", block, flags=re.I))
+    for block in re.findall(r"<li\b[^>]*>.*?</li>", source, flags=re.I | re.S):
+        list_match = re.search(r"""\bid=["']list(\d+)["']""", block, flags=re.I)
+        links = set(re.findall(r"/subject/(\d+)", block, flags=re.I))
         if list_match:
             list_ids.add(list_match.group(1))
         if links:
@@ -44,7 +44,7 @@ def main() -> None:
         for shelf, total in (("wish", 750), ("collect", 256), ("do", 51)):
             ids: set[str] = set()
             list_ids: set[str] = set()
-            print(f"\\nSORT_PROBE sort={sort} shelf={shelf}", flush=True)
+            print(f"\nSORT_PROBE sort={sort} shelf={shelf}", flush=True)
             for start in range(0, total, 30):
                 source = fetch_shelf_page(shelf, start, sort)
                 page_list_ids, page_links, missing_list_id = parse_shelf_rows(source)
