@@ -1,6 +1,12 @@
 name: Douban book status feed diagnostic
 
 on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "scripts/douban_book_status_probe.py"
+      - ".github/workflows/douban-book-status-probe.yml"
   push:
     branches:
       - diagnose/douban-html-overlap
