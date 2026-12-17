@@ -8,6 +8,7 @@ on:
       - "src/weread2notion/douban.py"
       - "src/weread2notion/douban_sync.py"
       - "tests/**"
+      - "scripts/douban_status_feed_probe.py"
       - ".github/workflows/douban-tests.yml"
   push:
     branches:
@@ -42,3 +43,5 @@ jobs:
           python -m pip install -e ".[test]"
       - name: Run tests
         run: pytest -q
+      - name: Diagnose movie status-specific feeds (read-only)
+        run: python scripts/douban_status_feed_probe.py
