@@ -24,8 +24,8 @@ def describe_page(start: int, count: int) -> None:
 
 
 def main() -> None:
-    # Read-only boundary probe: compare the short page with overlapping windows.
-    for start, count in ((200, 20), (210, 20), (219, 20), (220, 20), (221, 20), (222, 20), (230, 20)):
+    # Read-only probes straddle the previously observed missing offset (226).
+    for start, count in ((210, 20), (220, 20), (225, 20), (226, 20), (227, 20), (230, 20)):
         try:
             describe_page(start, count)
         except Exception as exc:
