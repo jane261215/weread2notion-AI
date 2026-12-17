@@ -253,18 +253,38 @@ def test_fetch_all_status_specific_feed_uses_status_filter(monkeypatch):
 def test_merge_movie_feeds_deduplicates_and_prefers_doing_status():
     from weread2notion.douban_sync import merge_movie_feeds
 
-    default = [
-        {"status":"mark","subject":{"id":"1","title":"A"}},
-        {"status":"done","subject":{"id":"2","title":"B"}},
+    mark = [
+        {"status":"mark","create_time":"2024-01-01","subject":{"id":"1","title":"A"}},
+        {"status":"mark","create_time":"2024-01-02","subject":{"id":"2","title":"B"}},
+    ]
+    done = [
+        {"status":"done","create_time":"2024-01-03","subject":{"id":"1","title":"A"}},
     ]
     doing = [
-        {"status":"doing","subject":{"id":"1","title":"A"}},
-        {"status":"doing","subject":{"id":"3","title":"C"}},
+        {"status":"doing","create_time":"2024-01-04","subject":{"id":"1","title":"A"}},
+        {"status":"doing","create_time":"2024-01-04","subject":{"id":"3","title":"C"}},
     ]
-    merged = merge_movie_feeds(default, doing)
+    merged = merge_movie_feeds(mark, done, doing)
     by_id = {item["subject"]["id"]: item for item in merged}
     assert set(by_id) == {"1", "2", "3"}
     assert by_id["1"]["status"] == "doing"
+    assert by_id["2"]["status"] == "mark"
+
+
+def test_merge_movie_feeds_prefers_newer_mark_or_done_record():
+    from weread2notion.douban_sync import merge_movie_feeds
+
+    mark = [
+        {"status":"mark","create_time":"2024-03-01","subject":{"id":"1","title":"A"}},
+    ]
+    done = [
+        {"status":"done","create_time":"2024-02-01","subject":{"id":"1","title":"A"}},
+        {"status":"done","create_time":"2024-04-01","subject":{"id":"2","title":"B"}},
+    ]
+    merged = merge_movie_feeds(mark, done, [])
+    by_id = {item["subject"]["id"]: item for item in merged}
+    assert by_id["1"]["status"] == "mark"
+    assert by_id["2"]["status"] == "done"
 
 def test_fetch_all_only_books_and_movies():
     with pytest.raises(ValueError):
