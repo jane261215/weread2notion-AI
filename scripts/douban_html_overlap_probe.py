@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import time
 from html import unescape
 from urllib.request import Request, urlopen
 
@@ -9,7 +10,8 @@ HEADERS = {
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
     "Accept-Language": "zh-CN,zh;q=0.9",
 }
-PAGE_SIZE = 15
+PAGE_SIZE = 30
+PAGE_DELAY = 2.5
 SHELVES = (
     ("movie", "wish", 750),
     ("movie", "collect", 256),
@@ -34,6 +36,8 @@ def main() -> None:
         reported_total = None
         start = 0
         while start == 0 or (reported_total is not None and start < reported_total):
+            if start:
+                time.sleep(PAGE_DELAY)
             url = (
                 f"https://{host}.douban.com/people/{USER_ID}/{shelf}"
                 f"?start={start}&sort=time&rating=all&mode=list"
