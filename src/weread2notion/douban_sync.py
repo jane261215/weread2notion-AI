@@ -406,21 +406,29 @@ def fetch_all(
 
 
 def merge_movie_feeds(
-    default_items: list[dict[str, Any]],
+    mark_items: list[dict[str, Any]],
+    done_items: list[dict[str, Any]],
     doing_items: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Merge the default movie feed with the separate currently-watching shelf.
+    """Merge the three complete movie status feeds by subject ID.
 
-    The status-specific feed wins on duplicate IDs so a currently-watching
-    record cannot be overwritten by a stale status in the default feed.
+    The unfiltered movie feed can omit rows even when its total includes them.
+    Fetching mark/done/doing independently avoids that unstable combined feed.
+    If a subject appears in both mark and done, keep the newer interest record;
+    the current doing feed always wins because it represents the active shelf.
     """
     merged: dict[str, dict[str, Any]] = {}
-    for item in default_items:
-        record = normalize_interest(item, "movie")
-        merged[record["豆瓣ID"]] = item
+    for items in (mark_items, done_items):
+        for item in items:
+            subject_id = normalize_interest(item, "movie")["豆瓣ID"]
+            previous = merged.get(subject_id)
+            current_time = str(item.get("create_time") or "")
+            previous_time = str((previous or {}).get("create_time") or "")
+            if previous is None or current_time >= previous_time:
+                merged[subject_id] = item
     for item in doing_items:
-        record = normalize_interest(item, "movie")
-        merged[record["豆瓣ID"]] = item
+        subject_id = normalize_interest(item, "movie")["豆瓣ID"]
+        merged[subject_id] = item
     return list(merged.values())
 
 
@@ -540,22 +548,29 @@ def main() -> None:
     token = os.getenv("NOTION_TOKEN", "").strip()
     data_source_id = os.getenv("NOTION_DOUBAN_DATA_SOURCE_ID", "").strip()
     notion = DoubanNotion(token, data_source_id)
-    # Fetch and validate both source lists before writing either one. A
-    # movie pagination failure must not leave a half-completed book-only run.
+    # Fetch and validate every source list before writing any records. The
+    # unfiltered movie feed is known to omit rows, so fetch each shelf separately.
     books = fetch_all("book")
-    # Douban's unfiltered movie feed contains mark + done but omits the
-    # separate currently-watching (doing) shelf. Fetch it explicitly, validate
-    # it independently, then merge by subject ID before any Notion writes.
-    movies = fetch_all("movie")
+    mark_movies = fetch_all("movie", status="mark")
+    done_movies = fetch_all("movie", status="done")
     doing_movies = fetch_all("movie", status="doing")
+    movie_index = {
+        normalize_interest(item, "movie")["豆瓣ID"]: item
+        for item in merge_movie_feeds(mark_movies, done_movies, doing_movies)
+    }
+    # Restore the one movie independently verified by the user's shelf evidence
+    # if none of the three status feeds exposes it. Keyed merge prevents duplicates.
+    merge_verified_supplements(
+        "movie", VERIFIED_SUPPLEMENTAL_OFFSETS["movie"]["total"], movie_index
+    )
     fetched = {
         "book": books,
-        "movie": merge_movie_feeds(movies, doing_movies),
+        "movie": list(movie_index.values()),
     }
     print(
-        "Douban movie feeds validated:",
-        f"default={len(movies)} doing={len(doing_movies)} "
-        f"unique_merged={len(fetched['movie'])}",
+        "Douban movie status feeds validated:",
+        f"mark={len(mark_movies)} done={len(done_movies)} "
+        f"doing={len(doing_movies)} unique_merged={len(fetched['movie'])}",
     )
     totals = {}
     for kind in ("book", "movie"):
