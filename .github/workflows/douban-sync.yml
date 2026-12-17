@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   workflow_run:
     workflows:
-      - "Douban module tests"
+      - "Douban tests"
     types:
       - completed
     branches:
